@@ -22,6 +22,7 @@ export function createApp(store, sync) {
   api.get('/games/:g', ok(r => store.getGame(r.params.g)));
   api.delete('/games/:g', ok(r => store.deleteGame(r.params.g)));
   api.put('/games/:g/docs/:id', ok(r => store.saveGameDoc(r.params.g, r.params.id, r.body ?? {})));
+  api.delete('/games/:g/docs/:id', ok(r => store.deleteSection(r.params.g, r.params.id)));
   api.post('/games/:g/features', ok(r => store.createFeature(r.params.g, r.body ?? {})));
   api.put('/games/:g/features/:f', ok(r => store.saveFeature(r.params.g, r.params.f, r.body ?? {})));
   api.delete('/games/:g/features/:f', ok(r => store.deleteFeature(r.params.g, r.params.f)));

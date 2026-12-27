@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, attempt, gameUrl, imageUrl, link, toast, trashDir, useDoc, useLoad } from './lib.js';
 import { Area, Confirm, Cover, Dialog, DocNotices, Icon, SaveState, Select } from './ui.jsx';
-import { DONE_WHEN, FEATURE_STATUS, GAME_STATUS, PRIORITY, SECTIONS, asList, hasContent, visibleSections } from '../shared/gdd.js';
+import { DONE_WHEN, FEATURE_STATUS, GAME_STATUS, PRIORITY, TEMPLATE_NOTE, asList, docOf, hasContent, isVisible, templateOf } from '../shared/gdd.js';
 import { getBlock, parseBody, parseChecklist, serializeBody, serializeChecklist, setBlock } from '../shared/markdown.js';
+import { Customize, EditSections } from './customize.jsx';
 import { buildContext, contextParts } from '../shared/context.js';
 
 export function Game({ slug, section, feature, tick }) {
@@ -21,14 +22,17 @@ export function Game({ slug, section, feature, tick }) {
   });
   if (!game) return <main className="page">{error && <div className="empty"><p>{error.message}</p><a className="btn" href="#/">Back to your games</a></div>}</main>;
 
-  const meta = game.docs.game.data, shown = visibleSections(game);
-  const hidden = SECTIONS.filter(s => !shown.includes(s));
-  const known = SECTIONS.find(s => s.id === section);
-  const toggle = async (id, on) => {
-    const list = asList(meta.sections).filter(s => s !== id);
-    if (await saveGame({ sections: on ? [...list, id] : list })) { setModal(null); location.hash = link('g', slug, on ? id : 'overview'); }
-  };
-  const props = { game, setDoc, setFeature, reload, saveGame, openContext: f => setModal({ type: 'context', feature: f }) };
+  const meta = game.docs.game.data, template = templateOf(game);
+  const shown = template.filter(s => isVisible(game, s));
+  const known = template.find(s => s.id === section);
+  // Changes how this game is organized. Always starts from the file, so outside edits are kept.
+  const saveTemplate = change => attempt(async () => {
+    const fresh = await api('GET', gameUrl(slug)), doc = fresh.docs.template;
+    await api('PUT', gameUrl(slug, 'docs', 'template'), { ...doc, data: { ...doc.data, sections: change(templateOf(fresh), fresh) }, body: doc.body || TEMPLATE_NOTE });
+    await reload();
+    return true;
+  });
+  const props = { game, setDoc, setFeature, reload, saveGame, saveTemplate, openContext: f => setModal({ type: 'context', feature: f }) };
 
   return (
     <div className="game">
@@ -37,18 +41,16 @@ export function Game({ slug, section, feature, tick }) {
         <nav aria-label="Sections">
           {shown.map(s => <a key={s.id} href={link('g', slug, s.id)} aria-current={s.id === section ? 'page' : undefined}>
             {s.title}{hasContent(game, s.id) && <i title="Has content" />}</a>)}
-          <a href={link('g', slug, 'decisions')} aria-current={section === 'decisions' ? 'page' : undefined}>Decisions{game.docs.decisions.body && <i title="Has content" />}</a>
-          {hidden.length > 0 && <button className="btn quiet" onClick={() => setModal({ type: 'sections' })}><Icon name="plus" />Add a section</button>}
+          <button className="btn quiet" onClick={() => setModal({ type: 'sections' })}><Icon name="plus" />Edit sections</button>
+          {game.docs.template.error && <p className="side-note" role="alert">{game.docs.template.error}. The standard sections are shown until it is fixed.</p>}
         </nav>
         <button className="btn ai" onClick={() => setModal({ type: 'context' })}><Icon name="copy" />Copy for AI</button>
       </aside>
-      {section === 'mechanics' ? <Mechanics {...props} open={feature} />
-        : section === 'decisions' ? <Decisions key="decisions" {...props} />
-        : known ? <Section key={section} section={known} {...props}
-            canHide={!known.always && !hasContent(game, section) && asList(meta.sections).includes(section)} onHide={() => toggle(section, false)} />
-        : <main className="content"><p className="empty">This section does not exist.</p></main>}
-      {modal?.type === 'sections' && <Dialog title="Add a section" onClose={() => setModal(null)}>
-        <ul className="section-list">{hidden.map(s => <li key={s.id}><button onClick={() => toggle(s.id, true)}><b>{s.title}</b><span>{s.blurb}</span></button></li>)}</ul></Dialog>}
+      {known?.id === 'mechanics' ? <Mechanics {...props} section={known} open={feature} />
+        : known?.id === 'decisions' ? <Decisions key="decisions" section={known} {...props} />
+        : known ? <Section key={section} section={known} {...props} />
+        : <main className="content"><p className="empty">This section does not exist any more.</p></main>}
+      {modal?.type === 'sections' && <EditSections game={game} template={template} saveTemplate={saveTemplate} onClose={() => setModal(null)} />}
       {modal?.type === 'context' && <ContextDialog game={game} feature={modal.feature} onClose={() => setModal(null)} />}
     </div>
   );
@@ -58,7 +60,7 @@ function Questions({ doc, questions }) {
   const { draft, change } = doc;
   const names = questions.map(q => q.q);
   const set = (heading, body) => change(d => ({ blocks: setBlock(d.blocks, heading, body, names) }));
-  const extras = draft.blocks.map((b, i) => ({ ...b, i })).filter(b => !names.includes(b.heading));
+  const extras = draft.blocks.map((b, i) => ({ ...b, i })).filter(b => !names.includes(b.heading) || draft.blocks.findIndex(x => x.heading === b.heading) !== b.i);
   return <>
     {draft.intro && <section className="question"><h2>Notes</h2><Area value={draft.intro} onChange={intro => change(() => ({ intro }))} aria-label="Notes" /></section>}
     <div className="questions">{questions.map(({ q, hint, half }) => (
@@ -79,9 +81,28 @@ function Extras({ blocks, change, addLabel = 'Add your own heading' }) {
   </>;
 }
 
-function Section({ section, game, setDoc, reload, saveGame, canHide, onHide }) {
+function Head({ section, game, saveTemplate, doc }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <div className="section-head"><h1>{section.title}</h1>
+      <div className="row">{doc && <SaveState status={doc.status} />}<button className="btn quiet" onClick={() => setOpen(true)}>Customize</button></div>
+      {section.blurb && <p>{section.blurb}</p>}</div>
+    {section.show === false && <div className="notice calm"><p>This section is hidden from the sidebar.</p>
+      <button className="btn" onClick={() => saveTemplate(l => l.map(s => s.id === section.id ? { ...s, show: true } : s))}>Show it again</button></div>}
+    {open && <Customize section={section} game={game} doc={doc} saveTemplate={saveTemplate} onClose={() => setOpen(false)} />}
+  </>;
+}
+
+// The whole section as one text, headings included.
+function FreePage({ doc, title }) {
+  const { draft, change } = doc;
+  return <section className="question"><Area className="free" minRows={14} value={draft.blocks.length ? serializeBody(draft) : draft.intro}
+    onChange={intro => change(() => ({ intro, blocks: [] }))} aria-label={title} placeholder="Write anything. Start a line with ## to make a heading." /></section>;
+}
+
+function Section({ section, game, setDoc, reload, saveGame, saveTemplate }) {
   const id = section.id === 'overview' ? 'game' : section.id;
-  const doc = useDoc(gameUrl(game.slug, 'docs', id), game.docs[id], d => setDoc(id, d));
+  const doc = useDoc(gameUrl(game.slug, 'docs', id), docOf(game, section.id), d => setDoc(id, d));
   const [confirm, setConfirm] = useState(false);
   const field = (k, label, placeholder) => <label className="field"><span>{label}</span>
     <input value={doc.draft.data[k] ?? ''} placeholder={placeholder} onChange={e => doc.setField(k, e.target.value)} /></label>;
@@ -91,7 +112,7 @@ function Section({ section, game, setDoc, reload, saveGame, canHide, onHide }) {
   };
   return (
     <main className="content">
-      <div className="section-head"><h1>{section.title}</h1><SaveState status={doc.status} /><p>{section.blurb}</p></div>
+      <Head section={section} game={game} saveTemplate={saveTemplate} doc={doc} />
       <DocNotices doc={doc} />
       {id === 'game' && <div className="facts">
         {field('title', 'Name')}
@@ -101,10 +122,8 @@ function Section({ section, game, setDoc, reload, saveGame, canHide, onHide }) {
         {field('platform', 'Platform', 'PC, mobile, web, console')}
       </div>}
       {id === 'art-direction' && <Art game={game} doc={doc} reload={reload} saveGame={saveGame} />}
-      <Questions doc={doc} questions={section.questions} />
-      {(canHide || id === 'game') && <div className="danger-zone">
-        {canHide && <button className="btn quiet" onClick={onHide}>Hide this section</button>}
-        {id === 'game' && <button className="btn quiet" onClick={() => setConfirm(true)}><Icon name="trash" />Delete this game</button>}</div>}
+      {section.mode === 'page' ? <FreePage doc={doc} title={section.title} /> : <Questions doc={doc} questions={section.questions} />}
+      {id === 'game' && <div className="danger-zone"><button className="btn quiet" onClick={() => setConfirm(true)}><Icon name="trash" />Delete this game</button></div>}
       {confirm && <Confirm title="Delete this game?" action="Delete game" onYes={remove} onClose={() => setConfirm(false)}
         text={`"${game.docs.game.data.title || game.slug}" and everything in it will move to ${trashDir(game)}. You can get it back from there.`} />}
     </main>
@@ -165,7 +184,7 @@ function Art({ game, doc, reload, saveGame }) {
   </>;
 }
 
-function Decisions({ game, setDoc }) {
+function Decisions({ section, game, setDoc, saveTemplate }) {
   const doc = useDoc(gameUrl(game.slug, 'docs', 'decisions'), game.docs.decisions, d => setDoc('decisions', d));
   const [text, setText] = useState('');
   const add = e => {
@@ -177,7 +196,7 @@ function Decisions({ game, setDoc }) {
   };
   return (
     <main className="content">
-      <div className="section-head"><h1>Decisions</h1><SaveState status={doc.status} /><p>What you decided and why. AI tools get this list too, so they stop suggesting things you already ruled out.</p></div>
+      <Head section={section} game={game} saveTemplate={saveTemplate} doc={doc} />
       <DocNotices doc={doc} />
       <form className="row add" onSubmit={add}><input value={text} onChange={e => setText(e.target.value)} aria-label="New decision" placeholder="Example: no multiplayer" /><button className="btn primary" disabled={!text.trim()}>Add decision</button></form>
       {doc.draft.intro && <section className="question"><Area value={doc.draft.intro} onChange={intro => doc.change(() => ({ intro }))} aria-label="Notes" /></section>}
@@ -190,7 +209,7 @@ const COLUMN = { idea: 'Idea', planned: 'Planned', building: 'Building', done: '
 const statusOf = f => FEATURE_STATUS.includes(f.data.status) ? f.data.status : 'idea';
 const checks = f => parseChecklist(getBlock(parseBody(f.body).blocks, DONE_WHEN)).items.filter(i => i.text.trim());
 
-function Mechanics({ game, setFeature, reload, open, openContext }) {
+function Mechanics({ section, saveTemplate, game, setFeature, reload, open, openContext }) {
   const [adding, setAdding] = useState(null);
   const [name, setName] = useState('');
   const [over, setOver] = useState(null);
@@ -216,7 +235,7 @@ function Mechanics({ game, setFeature, reload, open, openContext }) {
   const back = () => { location.hash = link('g', game.slug, 'mechanics'); };
   return (
     <main className="content wide-content">
-      <div className="section-head"><h1>Mechanics</h1><p>{SECTIONS.find(s => s.id === 'mechanics').blurb}</p></div>
+      <Head section={section} game={game} saveTemplate={saveTemplate} />
       <div className={`board ${cut ? 'five' : ''}`}>{FEATURE_STATUS.filter(s => s !== 'cut' || cut).map(status => {
         const list = game.features.filter(f => statusOf(f) === status)
           .sort((a, b) => PRIORITY.indexOf(a.data.priority) - PRIORITY.indexOf(b.data.priority) || String(a.data.title).localeCompare(String(b.data.title)));
@@ -228,7 +247,7 @@ function Mechanics({ game, setFeature, reload, open, openContext }) {
             <a key={f.slug} className="card" href={link('g', game.slug, 'mechanics', f.slug)} draggable onDragStart={e => { e.dataTransfer.setData('text/plain', f.slug); e.dataTransfer.effectAllowed = 'move'; }}>
               <b>{f.data.title || f.slug}</b>
               <small>{f.data.priority === 'high' && <em>High priority</em>}{c.length > 0 && <span>{c.filter(i => i.done).length}/{c.length} checks</span>}</small></a>); })}
-          {adding === status ? <form onSubmit={e => add(e, status)}><input autoFocus value={name} onChange={e => setName(e.target.value)} aria-label="Name of the mechanic" placeholder="Name, then Enter"
+          {adding === status ? <form onSubmit={e => add(e, status)}><input autoFocus value={name} onChange={e => setName(e.target.value)} aria-label="Name of the new card" placeholder="Name, then Enter"
               onKeyDown={e => { if (e.key === 'Escape') { setAdding(null); setName(''); } }} onBlur={() => { if (!name.trim()) setAdding(null); }} /></form>
             : <button className="btn quiet" onClick={() => { setName(''); setAdding(status); }}><Icon name="plus" />Add</button>}
         </section>; })}</div>

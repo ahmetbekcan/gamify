@@ -28,13 +28,27 @@ export const serializeBody = ({ intro, blocks }) =>
 export const getBlock = (blocks, heading) => blocks.find(b => b.heading === heading)?.body ?? '';
 
 // Sets one block, dropping it when empty. `order` keeps new blocks in the order of the questions.
+// Only the first block with that heading is touched, in case a file has the same heading twice.
 export function setBlock(blocks, heading, body, order = []) {
-  if (body === '') return blocks.filter(b => b.heading !== heading);
-  if (blocks.some(b => b.heading === heading)) return blocks.map(b => b.heading === heading ? { ...b, body } : b);
+  const found = blocks.findIndex(b => b.heading === heading);
+  if (body === '') return blocks.filter((_, i) => i !== found);
+  if (found >= 0) return blocks.map((b, i) => i === found ? { ...b, body } : b);
   const at = order.indexOf(heading);
   const next = at < 0 ? -1 : blocks.findIndex(b => !order.includes(b.heading) || order.indexOf(b.heading) > at);
   const i = next < 0 ? blocks.length : next;
   return [...blocks.slice(0, i), { heading, body }, ...blocks.slice(i)];
+}
+
+// Moves answers along when questions are renamed. Two answers that end up under one heading are joined.
+export function renameBlocks(blocks, names) {
+  const out = [];
+  for (const b of blocks) {
+    const heading = names.get(b.heading) ?? b.heading;
+    const same = out.find(o => o.heading === heading && (o.renamed || heading !== b.heading));
+    if (same) same.body = [same.body, b.body].filter(x => x.trim()).join('\n\n');
+    else out.push({ heading, body: b.body, renamed: heading !== b.heading });
+  }
+  return out.map(({ heading, body }) => ({ heading, body }));
 }
 
 const ITEM = /^\s*[-*] \[([ xX])\] ?(.*)$/;

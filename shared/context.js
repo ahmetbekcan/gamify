@@ -1,4 +1,4 @@
-import { SECTIONS, asList, docOf } from './gdd.js';
+import { asList, docOf, isSpecial, templateOf } from './gdd.js';
 
 const demote = md => md.replace(/^##\s/gm, '### ');
 
@@ -45,10 +45,12 @@ const featureText = f => {
 // Which parts can be included, and which are on by default for this kind of prompt.
 export function contextParts(game, slug) {
   const core = ['overview', 'core-loop', 'technical'];
-  const parts = SECTIONS.filter(s => s.id !== 'mechanics')
+  const sections = templateOf(game).filter(s => s.show !== false);
+  const parts = sections.filter(s => !isSpecial(s.id))
     .map(s => ({ id: s.id, title: s.title, text: sectionText(game, s), on: !slug || core.includes(s.id) }));
-  const decisions = game.docs.decisions.body.trim();
-  parts.push({ id: 'decisions', title: 'Decisions', text: decisions && `Already decided. Do not suggest changing these.\n\n${demote(decisions)}`, on: true });
+  const log = sections.find(s => s.id === 'decisions');
+  const decisions = log && docOf(game, 'decisions').body.trim();
+  parts.push({ id: 'decisions', title: log?.title, text: decisions && `Already decided. Do not suggest changing these.\n\n${demote(decisions)}`, on: true });
   const deps = slug ? dependencies(game, slug) : [];
   if (slug) parts.push({ id: 'deps', title: 'Features it depends on', on: true,
     text: deps.map(f => `### ${f.data.title || f.slug}\n\n${featureText(f).replace(/^### /gm, '#### ')}`).join('\n\n') });

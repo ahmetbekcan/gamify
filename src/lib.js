@@ -128,5 +128,5 @@ export function useDoc(url, doc, onSaved) {
     s.version = s.conflict.version; s.conflict = null; setConflict(null);
     return flush();
   };
-  return { draft, change, setField: (k, v) => change(d => ({ data: { ...d.data, [k]: v } })), status, conflict, resolve, flush, error: doc.error };
+  return { draft, change, setField: (k, v) => change(d => ({ data: { ...d.data, [k]: v } })), status, conflict, resolve, flush, isSaved: () => !r.current.dirty, error: doc.error };
 }

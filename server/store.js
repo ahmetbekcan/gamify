@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import YAML from 'yaml';
-import { DOC_IDS, SECTIONS, asList, fold, slugify } from '../shared/gdd.js';
+import { SECTIONS, asList, fold, isBuiltIn, slugify, templateOf, validId } from '../shared/gdd.js';
 
 export class HttpError extends Error {
   constructor(status, message, extra) { super(message); this.status = status; this.extra = extra; }
 }
 const hash = s => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
+const OLD_READMES = ['f6a68d1ba6d3d388'];
 const IMAGE = /\.(png|jpe?g|webp|gif|avif)$/i;
 export const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif' };
 
@@ -21,7 +22,8 @@ This folder is the data of the Gamify app. Everything is plain Markdown, so peop
 - \`<game>/features/<name>.md\`: one mechanic per file.
 - \`<game>/decisions.md\`: what was decided and why, one \`## date: title\` heading each. Do not suggest changing these.
 - \`<game>/art/\`: mood board images.
-- Other sections, only present when used: ${SECTIONS.filter(s => !['overview', 'mechanics'].includes(s.id)).map(s => `\`${s.id}.md\``).join(', ')}.
+- \`<game>/template.md\`: only present when this game has its own setup. It lists the sections and their questions. Read it first.
+- Any other \`.md\` file in a game's folder is a section too. The standard ones, only present when used: ${SECTIONS.filter(s => !['overview', 'mechanics', 'decisions'].includes(s.id)).map(s => `\`${s.id}.md\``).join(', ')}.
 
 Feature files start with these fields:
 
@@ -40,7 +42,8 @@ A \`## Done when\` heading holds a checklist (\`- [ ] ...\`) that says when the 
 export function createStore(root) {
   fs.mkdirSync(root, { recursive: true });
   const readme = path.join(root, 'README.md');
-  if (!fs.existsSync(readme)) fs.writeFileSync(readme, README);
+  // Replaces the README of an earlier version, unless someone changed it.
+  if (!fs.existsSync(readme) || OLD_READMES.includes(hash(fs.readFileSync(readme, 'utf8').replace(/\r\n/g, '\n')))) fs.writeFileSync(readme, README);
 
   const safe = name => {
     if (typeof name !== 'string' || !/^[^.\\/:*?"<>|\x00-\x1f][^\\/:*?"<>|\x00-\x1f]*$/.test(name)) throw new HttpError(400, 'That name is not allowed.');
@@ -98,6 +101,17 @@ export function createStore(root) {
   const features = dir => list(path.join(dir, 'features')).filter(e => e.isFile() && e.name.endsWith('.md'))
     .map(e => ({ slug: e.name.slice(0, -3), ...readDoc(path.join(dir, 'features', e.name)) }));
   const images = dir => list(path.join(dir, 'art')).filter(e => e.isFile() && IMAGE.test(e.name)).map(e => e.name);
+  // The standard sections, the ones this game added, and every other Markdown file in its folder.
+  const docs = dir => {
+    const out = { template: readDoc(path.join(dir, 'template.md')) };
+    const files = list(dir).filter(e => e.isFile() && e.name.endsWith('.md')).map(e => e.name.slice(0, -3)).filter(validId);
+    const added = asList(out.template.data.sections).map(s => s?.id).filter(validId);
+    const standard = SECTIONS.map(s => s.id).filter(id => !['overview', 'mechanics'].includes(id));
+    for (const id of new Set(['game', ...standard, ...added, ...files])) {
+      if (!['overview', 'mechanics'].includes(id)) out[id] = readDoc(path.join(dir, `${id}.md`));
+    }
+    return out;
+  };
   const slugs = () => list(root).filter(e => e.isDirectory() && fs.existsSync(path.join(root, e.name, 'game.md'))).map(e => e.name);
   const need = (v, what) => {
     if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `${what} is required.`);
@@ -126,8 +140,9 @@ export function createStore(root) {
     listGames: () => slugs().map(slug => {
       const dir = path.join(root, slug);
       const { data, error } = readDoc(path.join(dir, 'game.md'));
+      const board = templateOf({ docs: { template: readDoc(path.join(dir, 'template.md')) } }).find(s => s.id === 'mechanics').title;
       const fs_ = features(dir).filter(f => f.data.status !== 'cut');
-      return { slug, data, error, total: fs_.length, done: fs_.filter(f => f.data.status === 'done').length,
+      return { slug, data, error, board, total: fs_.length, done: fs_.filter(f => f.data.status === 'done').length,
         updated: Math.max(...['', 'features'].flatMap(d => list(path.join(dir, d)).filter(e => e.isFile()).map(e => fs.statSync(path.join(dir, d, e.name)).mtimeMs))) };
     }).sort((a, b) => b.updated - a.updated),
 
@@ -135,23 +150,33 @@ export function createStore(root) {
       title = need(title, 'A title');
       const slug = unique(root, slugify(title, 'game'));
       writeDoc(path.join(root, slug, 'game.md'), { data: {
-        title, pitch: String(pitch).trim(), status: 'idea', genre: String(genre).trim(), platform: '', sections: [],
+        title, pitch: String(pitch).trim(), status: 'idea', genre: String(genre).trim(), platform: '',
         created: new Date().toISOString().slice(0, 10) } });
       return { slug };
     },
     getGame(g) {
       const dir = gameDir(g);
       return { slug: g, dir: dir.replace(/\\/g, '/'), features: features(dir), images: images(dir),
-        docs: Object.fromEntries(DOC_IDS.map(id => [id, readDoc(path.join(dir, `${id}.md`))])) };
+        docs: docs(dir) };
     },
     deleteGame: g => trash(gameDir(g)),
     saveGameDoc(g, id, doc) {
-      if (!DOC_IDS.includes(id)) throw new HttpError(404, 'This section does not exist.');
-      return saveDoc(path.join(gameDir(g), `${id}.md`), doc);
+      const dir = gameDir(g);
+      if (!Object.hasOwn(docs(dir), id)) throw new HttpError(404, 'This section does not exist.');
+      return saveDoc(path.join(dir, `${id}.md`), doc);
+    },
+    deleteSection(g, id) {
+      const file = path.join(gameDir(g), `${safe(id)}.md`);
+      if (!validId(id) || isBuiltIn(id)) throw new HttpError(400, 'This section can only be hidden.');
+      if (fs.existsSync(file)) trash(file);
     },
     createFeature(g, { title, body = '', status = 'idea' }) {
       const dir = path.join(gameDir(g), 'features');
       title = need(title, 'A name');
+      // A new card brings back a board that was hidden, so it never lands somewhere invisible.
+      const file = path.join(gameDir(g), 'template.md'), template = readDoc(file);
+      const board = asList(template.data.sections).find(s => s?.id === 'mechanics');
+      if (board?.show === false) { board.show = 'auto'; writeDoc(file, template); }
       const slug = unique(dir, slugify(title, 'feature'), '.md').slice(0, -3);
       return { slug, ...writeDoc(path.join(dir, `${slug}.md`), { data: { title, status, priority: 'medium', depends_on: [] }, body: String(body) }) };
     },
@@ -213,9 +238,10 @@ export function createStore(root) {
       for (const slug of slugs()) {
         const game = api.getGame(slug), d = game.docs.game.data, name = String(d.title || slug);
         test({ game: slug, section: 'overview' }, name, [d.pitch, d.genre, d.platform, game.docs.game.body].filter(Boolean).join('\n'));
-        for (const id of DOC_IDS.filter(i => i !== 'game')) {
-          const doc = game.docs[id];
-          if (doc.body) test({ game: slug, gameTitle: name, section: id }, SECTIONS.find(s => s.id === id)?.title ?? 'Decisions', doc.body);
+        const titles = new Map(templateOf(game).map(s => [s.id, s.title]));
+        for (const [id, doc] of Object.entries(game.docs)) {
+          if (id === 'game' || id === 'template') continue;
+          if (doc.body) test({ game: slug, gameTitle: name, section: id }, titles.get(id) ?? id, doc.body);
         }
         for (const f of game.features) test({ game: slug, gameTitle: name, section: 'mechanics', feature: f.slug }, String(f.data.title || f.slug), f.body);
       }

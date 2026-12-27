@@ -9,6 +9,12 @@ A local app for writing down game ideas and turning them into a game design docu
 - **Copy for AI**: bundle one feature with the context it needs, ready to paste.
 - **Search** (`Ctrl+K`) across all your games.
 
+## Make it your own
+
+Every game starts with the same guided sections, and you can change them for each game. **Edit sections** adds, reorders and hides sections. **Customize** on a section changes its name and questions, or turns it into one free page. Hiding a section or removing a question never deletes your text.
+
+The setup is saved as `template.md` in the game's folder. Any other Markdown file you put there shows up as a section too.
+
 ## Start
 
 You need [Node.js](https://nodejs.org) 22.12 or newer.
@@ -43,7 +49,7 @@ This needs [Git](https://git-scm.com/downloads) 2.38 or newer. Git for Windows i
 - `npm run dev` starts the app with live reload.
 - `npm test` runs the tests.
 
-`server` reads and writes the files, `src` is the React interface, and `shared` holds the section questions and Markdown code used by both. To change the questions, edit `shared/gdd.js`.
+`server` reads and writes the files, `src` is the React interface, and `shared` holds the section questions and Markdown code used by both. The default sections and questions are in `shared/gdd.js`.
 
 ## License
 

@@ -131,13 +131,13 @@ function QuickAdd({ current, onClose, onDone }) {
     setBusy(true);
     const ok = await attempt(() => to ? api('POST', gameUrl(to, 'features'), asFeature(text)) : api('POST', '/inbox', { text }));
     setBusy(false);
-    if (ok) { toast(to ? 'Added to Mechanics' : 'Saved to the inbox'); onDone(); }
+    if (ok) { toast(to ? `Added to ${games.find(g => g.slug === to).board}` : 'Saved to the inbox'); onDone(); }
   };
   const sorted = [...(games ?? [])].sort((a, b) => (b.slug === current) - (a.slug === current));
   return <Dialog title="Quick add" onClose={onClose} footer={<>
     <label className="inline">Save to <select value={to} onChange={e => setTo(e.target.value)}>
       <option value="">Inbox (sort it later)</option>
-      {sorted.map(g => <option key={g.slug} value={g.slug}>{g.data.title || g.slug}: new mechanic</option>)}</select></label>
+      {sorted.map(g => <option key={g.slug} value={g.slug}>{g.data.title || g.slug}: {g.board}</option>)}</select></label>
     <span className="grow" /><button className="btn primary" onClick={save} disabled={busy || !text.trim()}>Save</button></>}>
     <Area data-autofocus className="big-area" minRows={4} value={text} onChange={setText} aria-label="Your idea" placeholder="What if..."
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); save(); } }} />
@@ -160,7 +160,7 @@ function Inbox({ inbox, onAdd }) {
       } else {
         await api('POST', gameUrl(to, 'features'), asFeature(item.text));
         await api('DELETE', `/inbox/${item.id}`);
-        toast('Moved to Mechanics');
+        toast(`Moved to ${games.find(g => g.slug === to).board}`);
       }
     });
     await inbox.reload();
@@ -176,7 +176,7 @@ function Inbox({ inbox, onAdd }) {
         <li key={i.id}><p>{i.text}</p><div><small>{i.date}</small><span className="grow" />
           <select aria-label="Move this thought" value="" disabled={busy} onChange={e => move(i, e.target.value)}>
             <option value="" disabled>Move to...</option><option value="new">A new game</option>
-            {games?.map(g => <option key={g.slug} value={g.slug}>{g.data.title || g.slug}: new mechanic</option>)}</select>
+            {games?.map(g => <option key={g.slug} value={g.slug}>{g.data.title || g.slug}: {g.board}</option>)}</select>
           <button className="icon-btn" aria-label="Delete this thought" onClick={() => remove(i)}><Icon name="trash" /></button></div></li>))}</ul>
     </main>
   );
