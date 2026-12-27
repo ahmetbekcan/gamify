@@ -1,0 +1,76 @@
+// The sections of a game design document. Question text doubles as the heading in the Markdown file.
+export const SECTIONS = [
+  { id: 'overview', title: 'Overview', always: true, blurb: 'The idea in a nutshell. If someone reads only one page, it is this one.', questions: [
+    { q: 'What makes it different?', hint: 'The one thing you would tell a friend about.' },
+    { q: 'Who is it for?', hint: 'Think of a person: what else do they play, and how long is one session?' },
+    { q: 'Similar games', hint: 'Name two or three, and say what you would borrow or change.' },
+    { q: 'How should the player feel?', hint: 'Tense, clever, cozy, powerful...' } ] },
+  { id: 'core-loop', title: 'Core loop', always: true, blurb: 'What the player does again and again. If this is fun, the game is fun.', questions: [
+    { q: 'What does the player do, step by step?', hint: 'Example: explore, gather, craft, survive the night, explore further.' },
+    { q: 'Why is it fun to repeat?', hint: 'What changes each time around?' },
+    { q: 'What is the reward?', hint: 'What does the player gain at the end of each loop?' },
+    { q: 'How does the player win or lose?', hint: 'It is fine if your game has no ending. Say so.' } ] },
+  { id: 'mechanics', title: 'Mechanics', blurb: 'The rules and systems of the game, one card for each. Drag a card when its status changes.', questions: [] },
+  { id: 'progression', title: 'Progression & balance', blurb: 'How the player and the challenge grow over time.', questions: [
+    { q: 'How does the player get stronger?', hint: 'Levels, gear, new abilities, or only skill.' },
+    { q: 'What gets unlocked, and when?', hint: 'A rough order is enough.' },
+    { q: 'How does difficulty rise?', hint: 'More enemies, less time, harder puzzles...' },
+    { q: 'Economy', hint: 'What does the player earn, and what do they spend it on?' } ] },
+  { id: 'story', title: 'Story & world', blurb: 'Who, where and why.', questions: [
+    { q: 'Where and when does it happen?', hint: 'Describe the place in a few sentences.' },
+    { q: 'Who is the player?', hint: 'What do they want, and what stands in their way?' },
+    { q: 'Other characters', hint: 'Name each one and what they are there for.' },
+    { q: 'What happens?', hint: 'Beginning, middle, end. One line each to start.' } ] },
+  { id: 'levels', title: 'Levels & content', blurb: 'The things that fill the game.', questions: [
+    { q: 'Levels or areas', hint: 'List them, with what is special about each.' },
+    { q: 'Enemies and obstacles', hint: 'What does each one force the player to do?' },
+    { q: 'Items', hint: 'What can be found, used or collected?' } ] },
+  { id: 'art-direction', title: 'Art direction', blurb: 'How the game looks. Pictures say it faster than words, so start with the mood board.', questions: [
+    { q: 'Three words for the mood', hint: 'Example: lonely, glowing, quiet.' },
+    { q: 'Visual style', hint: '2D or 3D? Pixel art, low poly, hand drawn? How detailed?' },
+    { q: 'Which games look close to this?', hint: 'And what exactly do you like about their look?' },
+    { q: 'Always do', hint: 'Example: rounded shapes, one strong light source.', half: true },
+    { q: 'Never do', hint: 'Example: pure black, realistic textures.', half: true } ] },
+  { id: 'audio', title: 'Audio', blurb: 'How the game sounds.', questions: [
+    { q: 'Music', hint: 'Mood, instruments, and when it changes.' },
+    { q: 'Sound effects needed', hint: 'Go through the core loop and list what should make a sound.' },
+    { q: 'Voices', hint: 'Full voice, grunts, text only?' } ] },
+  { id: 'ui-controls', title: 'UI & controls', blurb: 'What the player sees and presses.', questions: [
+    { q: 'Controls', hint: 'List each action and its key, button or touch gesture.' },
+    { q: 'What is always on screen?', hint: 'Health, score, map... Fewer is usually better.' },
+    { q: 'Menus and screens', hint: 'Title, pause, inventory, settings...' },
+    { q: 'How does the player learn to play?', hint: 'Tutorial, hints, or learning by trying.' } ] },
+  { id: 'technical', title: 'Technical', blurb: 'How the game is built. AI tools rely on this page, so be specific.', questions: [
+    { q: 'Engine and language', hint: 'Include the version. Example: Godot 4, GDScript.' },
+    { q: 'Target devices', hint: 'What should it run on, and at what frame rate?' },
+    { q: 'Code rules', hint: 'Folder structure, naming, plugins you use or avoid.' },
+    { q: 'Known risks', hint: 'What are you unsure how to build?' } ] },
+  { id: 'roadmap', title: 'Scope & roadmap', blurb: 'What comes first, and what can wait.', questions: [
+    { q: 'What is in the first playable version?', hint: 'The smallest thing that shows whether the core loop is fun.' },
+    { q: 'What waits until later?', hint: 'Good ideas that are not needed yet.' },
+    { q: 'What is out of scope?', hint: 'Things you have decided not to make.' },
+    { q: 'Milestones', hint: 'A few steps, with dates if you like.' } ] },
+];
+export const DOC_IDS = SECTIONS.filter(s => s.id !== 'mechanics' && s.id !== 'overview').map(s => s.id).concat('game', 'decisions');
+export const GAME_STATUS = ['idea', 'prototyping', 'in production', 'paused', 'released'];
+export const FEATURE_STATUS = ['idea', 'planned', 'building', 'done', 'cut'];
+export const PRIORITY = ['high', 'medium', 'low'];
+export const DONE_WHEN = 'Done when';
+
+export const asList = v => Array.isArray(v) ? v : v == null || v === '' ? [] : [v];
+
+// Letters without an accent decomposition (such as Turkish dotless i) need their own mapping.
+export const fold = s => String(s ?? '').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const slugify = (s, fallback = 'untitled') =>
+  fold(s).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '') || fallback;
+
+export const docOf = (game, id) => game.docs[id === 'overview' ? 'game' : id];
+export const hasContent = (game, id) => {
+  if (id === 'mechanics') return game.features.length > 0;
+  const d = docOf(game, id);
+  return !!d.body.trim() || (id === 'art-direction' && (asList(d.data.palette).length > 0 || game.images.length > 0));
+};
+export const visibleSections = game => {
+  const on = asList(game.docs.game.data.sections);
+  return SECTIONS.filter(s => s.always || on.includes(s.id) || hasContent(game, s.id));
+};
