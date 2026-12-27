@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createStore } from './store.js';
+import { createSync } from './sync.js';
 import { createApp } from './app.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -17,7 +18,7 @@ const openBrowser = () => {
   spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
 };
 
-const app = createApp(createStore(ideas));
+const app = createApp(createStore(ideas), createSync(ideas));
 if (process.argv.includes('--dev')) {
   const { createServer } = await import('vite');
   const vite = await createServer({ root, server: { middlewareMode: true }, appType: 'spa' });

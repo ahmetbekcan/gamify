@@ -24,9 +24,19 @@ The app opens at http://localhost:4400. It runs only on your computer and needs 
 
 ## Your ideas stay private
 
-Everything you write is saved in a folder named `Gamify` in your user folder (on Windows, `C:\Users\<you>\Gamify`), separate from this code. It is created on first start. Nothing backs it up for you, so make your own copies.
+Everything you write is saved in a folder named `Gamify` in your user folder (on Windows, `C:\Users\<you>\Gamify`), separate from this code. It is created on first start. Use the **Backup** page to keep a copy on GitHub.
 
 To keep your ideas somewhere else, set `IDEAS_DIR` to another folder before starting. `PORT` changes the port.
+
+## Backup with GitHub
+
+1. Create an empty **private** repo on GitHub.
+2. Open **Backup** in Gamify and paste the repo link.
+3. Click **Connect and sync**, and sign in to GitHub if a window opens.
+
+After that, **Sync now** uploads your changes and downloads the ones from your other computers. If the same text changed in two places, Gamify asks which version to keep. It refuses to upload to a public repo.
+
+This needs [Git](https://git-scm.com/downloads) 2.38 or newer. Git for Windows includes the GitHub sign-in. On Mac and Linux, install [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager) or set up your own Git sign-in for HTTPS.
 
 ## Development
 

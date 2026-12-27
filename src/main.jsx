@@ -6,6 +6,7 @@ import { api, attempt, gameUrl, imageUrl, link, toast, useLoad, useRoute } from 
 import { Area, Cover, Dialog, Icon, Toasts } from './ui.jsx';
 import { GAME_STATUS } from '../shared/gdd.js';
 import { Game } from './game.jsx';
+import { Ago, Backup } from './backup.jsx';
 
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 
@@ -14,6 +15,7 @@ function App() {
   const [modal, setModal] = useState(null);
   const [tick, setTick] = useState(0);
   const inbox = useLoad('/inbox');
+  const sync = useLoad('/sync');
   const inGame = route[0] === 'g' && route[1];
 
   useEffect(() => {
@@ -39,14 +41,17 @@ function App() {
       <nav aria-label="Main">
         <a href="#/" aria-current={route.length ? undefined : 'page'}>Games</a>
         <a href="#/inbox" aria-current={route[0] === 'inbox' ? 'page' : undefined}>Inbox{inbox.data?.length > 0 && <b className="count">{inbox.data.length}</b>}</a>
+        <a href="#/backup" aria-current={route[0] === 'backup' ? 'page' : undefined}>Backup</a>
       </nav>
       <span className="grow" />
+      {sync.data?.lastSync && <a className="synced" href="#/backup">Synced <Ago iso={sync.data.lastSync} /></a>}
       <button className="btn quiet" onClick={() => setModal('search')} aria-label="Search"><Icon name="search" /><span className="wide">Search <kbd>Ctrl K</kbd></span></button>
       <button className="icon-btn" onClick={theme} aria-label="Switch between dark and light"><Icon name="sun" /></button>
       <button className="btn primary" onClick={() => setModal('add')} aria-label="Quick add"><Icon name="plus" /><span className="wide">Quick add <kbd>Alt N</kbd></span></button>
     </header>
     {inGame ? <Game key={route[1]} slug={route[1]} section={route[2] || 'overview'} feature={route[3]} tick={tick} />
       : route[0] === 'inbox' ? <Inbox inbox={inbox} onAdd={() => setModal('add')} />
+      : route[0] === 'backup' ? <Backup sync={sync} />
       : <Home onNew={() => setModal('new')} />}
     {modal === 'add' && <QuickAdd current={inGame} onClose={close} onDone={() => { close(); inbox.reload(); setTick(t => t + 1); }} />}
     {modal === 'search' && <Search onClose={close} />}

@@ -1,7 +1,7 @@
 import express from 'express';
 import { HttpError, IMAGE_TYPES } from './store.js';
 
-export function createApp(store) {
+export function createApp(store, sync) {
   const app = express();
   app.disable('x-powered-by');
   // Only this computer may talk to the app, and other websites may not write through the browser.
@@ -33,6 +33,11 @@ export function createApp(store) {
   api.post('/inbox', ok(r => store.addInbox(r.body?.text)));
   api.delete('/inbox/:id', ok(r => store.removeInbox(r.params.id)));
   api.get('/search', ok(r => store.search(String(r.query.q ?? ''))));
+  const later = fn => async (req, res) => res.json(await fn(req) ?? { ok: true });
+  api.get('/sync', later(() => sync.status()));
+  api.post('/sync', later(r => sync.sync(r.body)));
+  api.post('/sync/connect', later(r => sync.connect(r.body)));
+  api.delete('/sync', later(() => sync.disconnect()));
   api.use((req, res) => res.status(404).json({ error: 'Not found' }));
   api.use((err, req, res, next) => {
     const status = err.status ?? 500;
