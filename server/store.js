@@ -3,13 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import YAML from 'yaml';
-import { SECTIONS, asList, fold, isBuiltIn, slugify, templateOf, validId } from '../shared/gdd.js';
+import { SECTIONS, STARTS, TEMPLATE_NOTE, asList, columnFor, columnsOf, firstColumn, fold, isBuiltIn, setupOf, slugify, templateOf, validId } from '../shared/gdd.js';
 
 export class HttpError extends Error {
   constructor(status, message, extra) { super(message); this.status = status; this.extra = extra; }
 }
 const hash = s => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
-const OLD_READMES = ['f6a68d1ba6d3d388'];
+const OLD_READMES = ['370976b0182d45fa', 'f6a68d1ba6d3d388'];
 const IMAGE = /\.(png|jpe?g|webp|gif|avif)$/i;
 export const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif' };
 
@@ -22,7 +22,8 @@ This folder is the data of the Gamify app. Everything is plain Markdown, so peop
 - \`<game>/features/<name>.md\`: one mechanic per file.
 - \`<game>/decisions.md\`: what was decided and why, one \`## date: title\` heading each. Do not suggest changing these.
 - \`<game>/art/\`: mood board images.
-- \`<game>/template.md\`: only present when this game has its own setup. It lists the sections and their questions. Read it first.
+- \`<game>/template.md\`: only present when this game has its own setup. It lists the sections, their questions and the board columns. Read it first.
+- \`templates/\`: setups that can be used for new games.
 - Any other \`.md\` file in a game's folder is a section too. The standard ones, only present when used: ${SECTIONS.filter(s => !['overview', 'mechanics', 'decisions'].includes(s.id)).map(s => `\`${s.id}.md\``).join(', ')}.
 
 Feature files start with these fields:
@@ -30,13 +31,13 @@ Feature files start with these fields:
 \`\`\`yaml
 ---
 title: Fishing rod
-status: planned        # idea, planned, building, done, cut
+status: planned        # idea, planned, building, done or cut, unless template.md lists other columns
 priority: high         # high, medium, low
 depends_on: [oxygen-system]   # file names of other features, without .md
 ---
 \`\`\`
 
-A \`## Done when\` heading holds a checklist (\`- [ ] ...\`) that says when the feature is finished. After building a feature, tick its items and set \`status: done\`.
+A \`## Done when\` heading holds a checklist (\`- [ ] ...\`) that says when the feature is finished. After building a feature, tick its items and set its \`status\` to the finished column, normally \`done\`.
 `;
 
 export function createStore(root) {
@@ -118,6 +119,19 @@ export function createStore(root) {
     return v.trim();
   };
 
+  const templatesDir = path.join(root, 'templates');
+  const templateFile = t => {
+    const file = path.join(templatesDir, `${safe(t)}.md`);
+    if (!fs.existsSync(file)) throw new HttpError(404, 'This template does not exist any more.');
+    return file;
+  };
+  const readTemplate = t => {
+    const doc = readDoc(templateFile(t));
+    if (doc.error) throw new HttpError(422, `${doc.error}. Fix the file in a text editor first.`);
+    return doc;
+  };
+  const sameName = (title, except) => api.listTemplates().find(t => t.slug !== except && fold(t.title) === fold(title));
+
   const inboxFile = path.join(root, 'inbox.md');
   const readInbox = () => {
     const text = fs.existsSync(inboxFile) ? fs.readFileSync(inboxFile, 'utf8').replace(/\r\n/g, '\n') : '# Inbox\n';
@@ -140,20 +154,52 @@ export function createStore(root) {
     listGames: () => slugs().map(slug => {
       const dir = path.join(root, slug);
       const { data, error } = readDoc(path.join(dir, 'game.md'));
-      const board = templateOf({ docs: { template: readDoc(path.join(dir, 'template.md')) } }).find(s => s.id === 'mechanics').title;
-      const fs_ = features(dir).filter(f => f.data.status !== 'cut');
-      return { slug, data, error, board, total: fs_.length, done: fs_.filter(f => f.data.status === 'done').length,
+      const setup = { docs: { template: readDoc(path.join(dir, 'template.md')) } };
+      const board = templateOf(setup).find(s => s.id === 'mechanics').title, columns = columnsOf(setup);
+      const kinds = features(dir).map(f => columnFor(columns, f.data.status).kind).filter(k => k !== 'cut');
+      return { slug, data, error, board, total: kinds.length, done: kinds.filter(k => k === 'done').length,
         updated: Math.max(...['', 'features'].flatMap(d => list(path.join(dir, d)).filter(e => e.isFile()).map(e => fs.statSync(path.join(dir, d, e.name)).mtimeMs))) };
     }).sort((a, b) => b.updated - a.updated),
 
-    createGame({ title, pitch = '', genre = '' }) {
+    createGame({ title, pitch = '', genre = '', start, template }) {
       title = need(title, 'A title');
-      const slug = unique(root, slugify(title, 'game'));
+      if (start && !Object.hasOwn(STARTS, start)) throw new HttpError(400, 'Unknown way to start a game.');
+      // Read first, so a missing or broken template never leaves half a game behind.
+      const from = template ? { docs: { template: readTemplate(template) } } : null;
+      const setup = from ? { sections: templateOf(from), columns: columnsOf(from) } : start ? { sections: STARTS[start].sections() } : null;
+      let base = slugify(title, 'game');
+      if (base === 'templates') base = 'templates-game';
+      const slug = unique(root, base);
+      if (setup) writeDoc(path.join(root, slug, 'template.md'), { data: setup, body: TEMPLATE_NOTE });
       writeDoc(path.join(root, slug, 'game.md'), { data: {
         title, pitch: String(pitch).trim(), status: 'idea', genre: String(genre).trim(), platform: '',
         created: new Date().toISOString().slice(0, 10) } });
       return { slug };
     },
+    listTemplates: () => list(templatesDir).filter(e => e.isFile() && e.name.endsWith('.md')).map(e => {
+      const slug = e.name.slice(0, -3), doc = readDoc(path.join(templatesDir, e.name));
+      return { slug, title: String(doc.data.title || slug), error: doc.error, sections: templateOf({ docs: { template: doc } }).filter(s => s.show === true).map(s => s.title) };
+    }).sort((a, b) => a.title.localeCompare(b.title)),
+    saveTemplate({ game, title, replace }) {
+      title = need(title, 'A name');
+      const g = api.getGame(game);
+      if (g.docs.template.error) throw new HttpError(422, `${g.docs.template.error}. Fix the file in a text editor first.`);
+      const old = sameName(title);
+      if (old && !replace) throw new HttpError(409, 'There is already a template with this name.');
+      if (old) trash(templateFile(old.slug));
+      fs.mkdirSync(templatesDir, { recursive: true });
+      const slug = old?.slug ?? unique(templatesDir, slugify(title, 'template'), '.md').slice(0, -3);
+      writeDoc(path.join(templatesDir, `${slug}.md`), { data: { title, ...setupOf(g) }, body: TEMPLATE_NOTE });
+      return { slug };
+    },
+    renameTemplate(t, title) {
+      title = need(title, 'A name');
+      const doc = readTemplate(t);
+      if (sameName(title, t)) throw new HttpError(409, 'There is already a template with this name.');
+      writeDoc(templateFile(t), { data: { ...doc.data, title }, body: doc.body });
+    },
+    deleteTemplate: t => trash(templateFile(t)),
+
     getGame(g) {
       const dir = gameDir(g);
       return { slug: g, dir: dir.replace(/\\/g, '/'), features: features(dir), images: images(dir),
@@ -170,11 +216,12 @@ export function createStore(root) {
       if (!validId(id) || isBuiltIn(id)) throw new HttpError(400, 'This section can only be hidden.');
       if (fs.existsSync(file)) trash(file);
     },
-    createFeature(g, { title, body = '', status = 'idea' }) {
+    createFeature(g, { title, body = '', status }) {
       const dir = path.join(gameDir(g), 'features');
       title = need(title, 'A name');
       // A new card brings back a board that was hidden, so it never lands somewhere invisible.
       const file = path.join(gameDir(g), 'template.md'), template = readDoc(file);
+      status ??= firstColumn(columnsOf({ docs: { template } })).id;
       const board = asList(template.data.sections).find(s => s?.id === 'mechanics');
       if (board?.show === false) { board.show = 'auto'; writeDoc(file, template); }
       const slug = unique(dir, slugify(title, 'feature'), '.md').slice(0, -3);

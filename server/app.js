@@ -30,6 +30,10 @@ export function createApp(store, sync) {
     ok(r => store.addImage(r.params.g, r.query.name ?? '', r.headers['content-type'], r.body)));
   api.get('/games/:g/images/:name', (req, res) => res.sendFile(store.imagePath(req.params.g, req.params.name), { dotfiles: 'allow' }));
   api.delete('/games/:g/images/:name', ok(r => store.deleteImage(r.params.g, r.params.name)));
+  api.get('/templates', ok(() => store.listTemplates()));
+  api.post('/templates', ok(r => store.saveTemplate(r.body ?? {})));
+  api.put('/templates/:t', ok(r => store.renameTemplate(r.params.t, r.body?.title)));
+  api.delete('/templates/:t', ok(r => store.deleteTemplate(r.params.t)));
   api.get('/inbox', ok(() => store.inbox()));
   api.post('/inbox', ok(r => store.addInbox(r.body?.text)));
   api.delete('/inbox/:id', ok(r => store.removeInbox(r.params.id)));

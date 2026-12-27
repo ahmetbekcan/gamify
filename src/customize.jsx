@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { api, attempt, gameUrl, link, toast, trashDir } from './lib.js';
+import { api, attempt, gameUrl, link, toast, trashDir, useLoad } from './lib.js';
 import { Area, Confirm, Dialog, Icon } from './ui.jsx';
-import { hasContent, isBuiltIn, isSpecial, isVisible, newSectionId } from '../shared/gdd.js';
+import { columnFor, columnsOf, hasContent, isBuiltIn, isSpecial, isVisible, newColumnId, newSectionId } from '../shared/gdd.js';
 import { parseBody, renameBlocks, serializeBody } from '../shared/markdown.js';
 
 const swap = (list, a, b) => list.map((x, i) => i === a ? list[b] : i === b ? list[a] : x);
@@ -44,17 +44,66 @@ export function EditSections({ game, template, saveTemplate, onClose }) {
     <ul className="edit-list">{shown.map((s, i) => <li key={s.id}><span>{s.title}</span>
       {s.id !== 'overview' && <><Move name={s.title} first={i === 1} last={i === shown.length - 1} disabled={busy} onMove={by => move(i, by)} />
         <button className="btn quiet" disabled={busy} aria-label={`Hide ${s.title}`} onClick={() => show(s.id, false)}>Hide</button></>}</li>)}</ul>
+    <SaveAsTemplate game={game} />
   </Dialog>;
+}
+
+function SaveAsTemplate({ game }) {
+  const { data: templates, reload } = useLoad('/templates');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const exists = templates?.some(t => t.title.toLowerCase() === name.trim().toLowerCase());
+  const save = async e => {
+    e.preventDefault();
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    if (await attempt(() => api('POST', '/templates', { game: game.slug, title: name, replace: exists }))) { toast('Template saved. Choose it when you create a new game.'); setName(''); }
+    await reload();
+    setBusy(false);
+  };
+  return <><h3>Use this setup for other games</h3>
+    <form className="row" onSubmit={save}><input value={name} onChange={e => setName(e.target.value)} aria-label="Name of the template" placeholder="Puzzle game, Game jam..." />
+      <button className="btn" disabled={busy || !name.trim()}>{exists ? 'Replace template' : 'Save as template'}</button></form>
+    <p className="hint after">Saves the sections, questions and board columns. Your ideas are not included.</p></>;
+}
+
+const KINDS = [['', 'Normal'], ['done', 'Finished'], ['cut', 'Set aside']];
+function Columns({ list, onChange, count }) {
+  const edit = (i, patch) => onChange(list.map((c, n) => n === i ? { ...c, ...patch } : c));
+  return <><h3>Board columns</h3>
+    <ul className="edit-list">{list.map((c, i) => { const cards = count(c.id); return <li key={c.key} className="edit-c">
+      <input value={c.title} onChange={e => edit(i, { title: e.target.value })} aria-label={`Column ${i + 1}`} placeholder="Column name" />
+      <select value={c.kind ?? ''} onChange={e => edit(i, { kind: e.target.value })} aria-label={`Type of column ${i + 1}`}>{KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+      <Move name={`column ${i + 1}`} first={i === 0} last={i === list.length - 1} onMove={by => onChange(swap(list, i, i + by))} />
+      <button className="icon-btn" disabled={cards > 0} title={cards ? 'Move its cards to another column first' : undefined} aria-label={`Remove column ${i + 1}`} onClick={() => onChange(list.filter((_, n) => n !== i))}><Icon name="close" /></button></li>; })}</ul>
+    <button className="btn quiet" onClick={() => onChange([...list, { title: '', key: Math.random() }])}><Icon name="plus" />Add a column</button>
+    <p className="hint">"Finished" cards fill the progress bar. "Set aside" cards are hidden and not counted. To remove a column, first move its cards to another one.</p></>;
 }
 
 export function Customize({ section, game, doc, saveTemplate, onClose }) {
   const [s, set] = useState(() => ({ title: section.title, blurb: section.blurb, mode: section.mode, questions: section.questions.map((q, key) => ({ ...q, was: q.q, key })) }));
+  const isBoard = section.id === 'mechanics';
+  const [cols, setCols] = useState(() => columnsOf(game).map(c => ({ ...c, key: c.id })));
+  const count = (id, g = game) => id ? g.features.filter(f => columnFor(columnsOf(g), f.data.status).id === id).length : 0;
+  const named = cols.filter(c => c.id || c.title.trim());
+  const colProblem = isBoard && (named.some(c => !c.title.trim()) ? 'Every column needs a name.' : !named.some(c => c.kind !== 'cut') ? 'Keep at least one column that is not set aside.' : '');
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const edit = (i, patch) => set({ ...s, questions: s.questions.map((q, n) => n === i ? { ...q, ...patch } : q) });
   const questions = s.questions.map(q => ({ ...q, q: q.q.replace(/^[#\s]+/, '').trim() })).filter(q => q.q);
   const twice = questions.find((q, i) => questions.some((x, n) => n < i && x.q === q.q));
-  const patch = p => saveTemplate(l => l.map(x => x.id === section.id ? { ...x, ...p } : x));
+  const patch = (p, extra) => saveTemplate(l => l.map(x => x.id === section.id ? { ...x, ...p } : x), extra);
+  const saveColumns = fresh => {
+    const lost = columnsOf(fresh).find(c => !named.some(n => n.id === c.id) && count(c.id, fresh) > 0);
+    if (lost) throw new Error(`"${lost.title}" still has cards. Move them to another column first.`);
+    const out = named.filter(c => c.id);
+    return { columns: named.map(c => {
+      const id = c.id ?? newColumnId(out, c.title);
+      const column = { id, title: c.title.trim(), ...(c.kind ? { kind: c.kind } : {}) };
+      if (!c.id) out.push(column);
+      return column;
+    }) };
+  };
 
   const save = async () => {
     setBusy(true);
@@ -65,7 +114,7 @@ export function Customize({ section, game, doc, saveTemplate, onClose }) {
       await doc.flush();
       if (!doc.isSaved()) { toast('Your text could not be saved, so nothing was changed.', true); return setBusy(false); }
     }
-    const ok = await patch({ title: s.title.trim(), blurb: s.blurb.trim(), mode: s.mode, questions: questions.map(({ was, key, ...q }) => q) });
+    const ok = await patch({ title: s.title.trim(), blurb: s.blurb.trim(), mode: s.mode, questions: questions.map(({ was, key, ...q }) => q) }, isBoard ? saveColumns : undefined);
     setBusy(false);
     if (ok) onClose();
   };
@@ -80,11 +129,12 @@ export function Customize({ section, game, doc, saveTemplate, onClose }) {
   return <Dialog title="Customize section" onClose={onClose} footer={<>
     {!isBuiltIn(section.id) && <button className="btn quiet" disabled={busy} onClick={() => setConfirm(true)}><Icon name="trash" />Delete</button>}
     {section.id !== 'overview' && section.show !== false && <button className="btn quiet" disabled={busy} onClick={hide}>Hide</button>}
-    <span className="grow" /><button className="btn primary" disabled={busy || !s.title.trim() || !!twice} onClick={save}>Save</button></>}>
+    <span className="grow" /><button className="btn primary" disabled={busy || !s.title.trim() || !!twice || !!colProblem} onClick={save}>Save</button></>}>
     <div className="stack">
       <label className="field"><span>Name</span><input data-autofocus value={s.title} onChange={e => set({ ...s, title: e.target.value })} /></label>
       <label className="field"><span>Description</span><Area value={s.blurb} onChange={v => set({ ...s, blurb: v.replace(/\n/g, ' ') })} placeholder="What belongs here? (optional)" /></label>
     </div>
+    {isBoard && <><Columns list={cols} onChange={setCols} count={count} />{colProblem && <p className="hint" role="alert">{colProblem}</p>}</>}
     {!isSpecial(section.id) && <>
       <h3>How do you want to write here?</h3>
       <div className="choice">{[['questions', 'Guiding questions', 'A box for each question'], ['page', 'One free page', 'Just you and the text']].map(([m, a, b]) =>

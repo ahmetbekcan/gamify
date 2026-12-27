@@ -49,11 +49,12 @@ export function Confirm({ title, text, action, onYes, onClose }) {
     <button className="btn" onClick={onClose}>Cancel</button><button className="btn danger" onClick={onYes}>{action}</button></>}><p>{text}</p></Dialog>;
 }
 
+// Options are plain words, or { id, title } pairs.
 export const Select = ({ label, value, options, onChange }) => (
   <label className="field"><span>{label}</span>
     <select value={value} onChange={e => onChange(e.target.value)}>
-      {!options.includes(value) && <option value={value}>{value || 'Not set'}</option>}
-      {options.map(o => <option key={o} value={o}>{o[0].toUpperCase() + o.slice(1)}</option>)}
+      {!options.some(o => (o.id ?? o) === value) && <option value={value}>{value || 'Not set'}</option>}
+      {options.map(o => o.id ? <option key={o.id} value={o.id}>{o.title}</option> : <option key={o} value={o}>{o[0].toUpperCase() + o.slice(1)}</option>)}
     </select></label>
 );
 

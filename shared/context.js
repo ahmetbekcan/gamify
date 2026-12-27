@@ -1,4 +1,4 @@
-import { asList, docOf, isSpecial, templateOf } from './gdd.js';
+import { asList, columnFor, columnsOf, docOf, isSpecial, templateOf } from './gdd.js';
 
 const demote = md => md.replace(/^##\s/gm, '### ');
 
@@ -37,8 +37,9 @@ function sectionText(game, s) {
   return lines.join('\n\n');
 }
 
-const featureText = f => {
-  const meta = [`status: ${f.data.status || 'idea'}`, f.data.priority && `priority: ${f.data.priority}`].filter(Boolean).join(', ');
+const statusOf = (game, f) => columnFor(columnsOf(game), f.data.status).title.toLowerCase();
+const featureText = (game, f) => {
+  const meta = [`status: ${statusOf(game, f)}`, f.data.priority && `priority: ${f.data.priority}`].filter(Boolean).join(', ');
   return `(${meta})${f.body.trim() ? `\n\n${demote(f.body.trim())}` : ''}`;
 };
 
@@ -53,11 +54,11 @@ export function contextParts(game, slug) {
   parts.push({ id: 'decisions', title: log?.title, text: decisions && `Already decided. Do not suggest changing these.\n\n${demote(decisions)}`, on: true });
   const deps = slug ? dependencies(game, slug) : [];
   if (slug) parts.push({ id: 'deps', title: 'Features it depends on', on: true,
-    text: deps.map(f => `### ${f.data.title || f.slug}\n\n${featureText(f).replace(/^### /gm, '#### ')}`).join('\n\n') });
+    text: deps.map(f => `### ${f.data.title || f.slug}\n\n${featureText(game, f).replace(/^### /gm, '#### ')}`).join('\n\n') });
   const others = game.features.filter(f => f.slug !== slug && !deps.includes(f));
   parts.push({ id: 'others', title: slug ? 'Names of other features' : 'Features', on: !slug,
-    text: slug ? others.map(f => `- ${f.data.title || f.slug} (${f.data.status || 'idea'})`).join('\n')
-      : others.map(f => `### ${f.data.title || f.slug}\n\n${featureText(f).replace(/^### /gm, '#### ')}`).join('\n\n') });
+    text: slug ? others.map(f => `- ${f.data.title || f.slug} (${statusOf(game, f)})`).join('\n')
+      : others.map(f => `### ${f.data.title || f.slug}\n\n${featureText(game, f).replace(/^### /gm, '#### ')}`).join('\n\n') });
   return parts.filter(p => p.text);
 }
 
@@ -68,7 +69,7 @@ export function buildContext(game, slug, include) {
     ? `I am making a game called "${title}". Help me build one feature: "${f.data.title || f.slug}". Use the design notes below. Ask me if something important is missing.`
     : `I am making a game called "${title}". These are its design notes. Use them as the source of truth.`,
     `The original files are in ${game.dir}`];
-  if (f) out.push(`# Feature to build: ${f.data.title || f.slug}\n\n${featureText(f)}`);
+  if (f) out.push(`# Feature to build: ${f.data.title || f.slug}\n\n${featureText(game, f)}`);
   for (const p of contextParts(game, slug)) if (include.includes(p.id)) out.push(`# ${p.title}\n\n${p.text}`);
   return out.join('\n\n') + '\n';
 }

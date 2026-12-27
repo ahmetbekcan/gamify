@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/bricolage-grotesque';
 import './style.css';
 import { api, attempt, gameUrl, imageUrl, link, toast, useLoad, useRoute } from './lib.js';
-import { Area, Cover, Dialog, Icon, Toasts } from './ui.jsx';
-import { GAME_STATUS } from '../shared/gdd.js';
+import { Area, Confirm, Cover, Dialog, Icon, Toasts } from './ui.jsx';
+import { GAME_STATUS, STARTS } from '../shared/gdd.js';
 import { Game } from './game.jsx';
 import { Ago, Backup } from './backup.jsx';
 
@@ -97,21 +97,46 @@ function Home({ onNew }) {
 
 function NewGame({ onClose, onDone }) {
   const [f, set] = useState({ title: '', pitch: '', genre: '' });
+  const [from, setFrom] = useState('guided');
   const [busy, setBusy] = useState(false);
+  const [rename, setRename] = useState(null);
+  const [confirm, setConfirm] = useState(false);
+  const { data: templates, reload } = useLoad('/templates');
+  const mine = templates?.find(t => `my:${t.slug}` === from);
   const submit = async e => {
     e.preventDefault();
     if (busy) return;
     setBusy(true);
-    const r = await attempt(() => api('POST', '/games', f));
+    const r = await attempt(() => api('POST', '/games', { ...f, ...(mine ? { template: mine.slug } : from in STARTS ? { start: from } : {}) }));
     setBusy(false);
     if (r) onDone(r.slug);
   };
+  const saveName = async () => {
+    if (await attempt(() => api('PUT', `/templates/${encodeURIComponent(mine.slug)}`, { title: rename }))) { setRename(null); reload(); }
+  };
+  const remove = async () => {
+    setConfirm(false);
+    if (await attempt(() => api('DELETE', `/templates/${encodeURIComponent(mine.slug)}`))) { toast('Template moved to the .trash folder'); setFrom('guided'); }
+    reload();
+  };
+  const option = (id, title, text, disabled) => <button key={id} type="button" disabled={disabled} aria-pressed={from === id} onClick={() => { setFrom(id); setRename(null); }}><b>{title}</b><span>{text}</span></button>;
   return <Dialog title="New game" onClose={onClose} footer={<button className="btn primary" form="new-game" disabled={busy || !f.title.trim()}>Create game</button>}>
     <form id="new-game" onSubmit={submit} className="stack">
       <label className="field"><span>Name</span><input data-autofocus value={f.title} onChange={e => set({ ...f, title: e.target.value })} placeholder="A working title is fine" /></label>
       <label className="field"><span>The idea in one sentence</span><Area minRows={2} value={f.pitch} onChange={pitch => set({ ...f, pitch })} placeholder="You are a ... who has to ..., but ..." /></label>
       <label className="field"><span>Genre (optional)</span><input value={f.genre} onChange={e => set({ ...f, genre: e.target.value })} placeholder="Puzzle, roguelike, farming..." /></label>
     </form>
+    <h3>Start with</h3>
+    <div className="choice" role="group" aria-label="Start with">
+      {option('guided', 'Guided', 'Short questions, step by step')}
+      {Object.entries(STARTS).map(([id, s]) => option(id, s.title, s.blurb))}
+      {templates?.map(t => option(`my:${t.slug}`, t.title, t.error ? 'This file cannot be read' : t.sections.join(', '), !!t.error))}
+    </div>
+    {mine && (rename === null
+      ? <div className="row after"><button className="btn quiet" onClick={() => setRename(mine.title)}>Rename template</button><button className="btn quiet" onClick={() => setConfirm(true)}><Icon name="trash" />Delete template</button></div>
+      : <form className="row after" onSubmit={e => { e.preventDefault(); saveName(); }}><input value={rename} onChange={e => setRename(e.target.value)} aria-label="New name for the template" /><button className="btn" disabled={!rename.trim()}>Save name</button></form>)}
+    {!templates?.length && <p className="hint after">To make your own template, open a game and choose Edit sections.</p>}
+    {confirm && <Confirm title="Delete this template?" action="Delete template" onYes={remove} onClose={() => setConfirm(false)} text={`"${mine.title}" will move to the .trash folder. Games you made with it stay the same.`} />}
   </Dialog>;
 }
 

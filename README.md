@@ -13,6 +13,8 @@ A local app for writing down game ideas and turning them into a game design docu
 
 Every game starts with the same guided sections, and you can change them for each game. **Edit sections** adds, reorders and hides sections. **Customize** on a section changes its name and questions, or turns it into one free page. Hiding a section or removing a question never deletes your text.
 
+**Customize** on the board changes its columns. When you like a setup, save it as a template in **Edit sections** and pick it the next time you create a game. Templates hold only the setup, never your ideas.
+
 The setup is saved as `template.md` in the game's folder. Any other Markdown file you put there shows up as a section too.
 
 ## Start

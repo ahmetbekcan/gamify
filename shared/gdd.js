@@ -54,7 +54,11 @@ export const SECTIONS = [
   { id: 'decisions', title: 'Decisions', show: true, blurb: 'What you decided and why. AI tools get this list too, so they stop suggesting things you already ruled out.', questions: [] },
 ];
 export const GAME_STATUS = ['idea', 'prototyping', 'in production', 'paused', 'released'];
-export const FEATURE_STATUS = ['idea', 'planned', 'building', 'done', 'cut'];
+// Board columns. A card's status is the id of its column. `kind` done counts as finished; cut is set aside and not counted.
+export const COLUMNS = [
+  { id: 'idea', title: 'Idea' }, { id: 'planned', title: 'Planned' }, { id: 'building', title: 'Building' },
+  { id: 'done', title: 'Done', kind: 'done' }, { id: 'cut', title: 'Cut', kind: 'cut' },
+];
 export const PRIORITY = ['high', 'medium', 'low'];
 export const DONE_WHEN = 'Done when';
 
@@ -109,6 +113,36 @@ export function templateOf(game) {
   }
   return out;
 }
+export function columnsOf(game) {
+  const seen = new Set();
+  const list = asList(game.docs.template?.data.columns)
+    .map(c => typeof c === 'string' ? { id: slugify(c, 'column'), title: c } : c)
+    .filter(c => c && typeof c === 'object' && c.id != null && !seen.has(String(c.id)) && seen.add(String(c.id)))
+    .map(c => ({ id: String(c.id), title: String(c.title || c.id), ...(['done', 'cut'].includes(c.kind) ? { kind: c.kind } : {}) }));
+  return list.some(c => c.kind !== 'cut') ? list : COLUMNS;
+}
+// AI tools sometimes write the visible name instead of the id, so both are understood.
+export const findColumn = (columns, status) => columns.find(c => c.id === status) ?? columns.find(c => [c.id, c.title].some(n => fold(n) === fold(status)));
+export const firstColumn = columns => columns.find(c => !c.kind) ?? columns.find(c => c.kind !== 'cut');
+export const columnFor = (columns, status) => findColumn(columns, status) ?? firstColumn(columns);
+
+export function newColumnId(columns, title) {
+  const base = slugify(title, 'column');
+  let id = base;
+  for (let n = 2; columns.some(c => c.id === id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+// Ways to start a game besides the guided setup, which needs no template.
+const only = (...ids) => SECTIONS.map(s => ({ ...clean({ ...s, show: ids.includes(s.id) ? true : 'auto' }), ...(s.id === 'overview' ? { mode: 'page' } : {}) }));
+export const STARTS = {
+  minimal: { title: 'Minimal', blurb: 'One free page and a board', sections: () => only('overview', 'mechanics') },
+  blank: { title: 'Blank', blurb: 'One free page, nothing else', sections: () => only('overview') },
+};
+
+// The setup of a game without any of its text, ready to be used for other games.
+export const setupOf = game => ({ sections: templateOf(game).map(s => ({ ...s, show: isVisible(game, s) || s.show })), columns: columnsOf(game) });
+
 export const isVisible = (game, s) => s.show === true || (s.show === 'auto' && hasContent(game, s.id));
 
 export function newSectionId(game, title) {
@@ -123,5 +157,6 @@ export const TEMPLATE_NOTE = `This file says how the notes of this game are orga
 
 - \`id\` is the name of the section's file, without .md. The overview is in game.md, and mechanics has one file per card in features/.
 - \`show\` is true, false, or auto (visible once it has content).
+- \`columns\` are the columns of the board. A card's \`status\` is the \`id\` of its column. Kind done counts as finished, kind cut is set aside.
 - \`mode\` is questions (one \`## heading\` per question) or page (free text).
 - Removing a question or hiding a section never deletes what was written.`;

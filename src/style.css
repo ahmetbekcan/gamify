@@ -1,8 +1,8 @@
 :root { --bg:#1b1a20; --panel:#24232b; --raised:#2e2d37; --line:#3b3945; --text:#f1eef0; --dim:#aeaab6; --accent:#ff8f6b; --on-accent:#251510; --bad:#ff8a8a;
-  --idea:#b9a5f0; --planned:#7fb8ec; --building:#f0c066; --done:#82cf9c; --cut:#8d8995; color-scheme:dark;
+  --idea:#b9a5f0; --planned:#7fb8ec; --building:#f0c066; --done:#82cf9c; --cut:#8d8995; --extra-1:#f09cc4; --extra-2:#6fcfc9; color-scheme:dark;
   --display:'Bricolage Grotesque Variable',sans-serif; font:15px/1.55 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif }
 [data-theme=light] { --bg:#f5f3f4; --panel:#fff; --raised:#ebe8eb; --line:#d6d1d8; --text:#232129; --dim:#66616e; --accent:#b8431d; --on-accent:#fff; --bad:#b3262b;
-  --idea:#7a5fd0; --planned:#2c78b8; --building:#a87510; --done:#2f8a50; --cut:#827d8a; color-scheme:light }
+  --idea:#7a5fd0; --planned:#2c78b8; --building:#a87510; --done:#2f8a50; --cut:#827d8a; --extra-1:#b8437f; --extra-2:#1d807a; color-scheme:light }
 * { box-sizing:border-box; margin:0 }
 body { background:var(--bg); color:var(--text); min-height:100vh }
 h1,h2,.logo,.side-head strong { font-family:var(--display); line-height:1.2; text-wrap:balance }
@@ -115,6 +115,10 @@ input.heading:not([type]) { background:none; border-color:transparent; padding-l
 dialog .edit-q input:not([type=checkbox],[type=color]) { background:var(--panel) }
 .dialog-body h3 { font:600 16px var(--display); margin:22px 0 10px }
 .dialog-body h3:first-child { margin-top:0 }
+.after { margin-top:10px }
+.edit-list .edit-c input:not([type]),.edit-list .edit-c select { background:var(--panel) }
+.edit-list .edit-c { padding-left:8px }
+.edit-c select { flex:0 0 150px }
 .choice { display:grid; grid-template-columns:1fr 1fr; gap:10px }
 .choice button { border:1px solid var(--line); border-radius:10px; padding:12px 14px }
 .choice button span { display:block; color:var(--dim); font-size:13px }
@@ -140,10 +144,8 @@ dialog .edit-q input:not([type=checkbox],[type=color]) { background:var(--panel)
 .swatch .row { padding:0 4px 0 12px; margin:0 }
 code,pre { font-family:'Cascadia Code',Consolas,monospace; font-size:13px }
 
-.board { display:grid; grid-template-columns:repeat(4,minmax(200px,1fr)); gap:16px; align-items:start; overflow-x:auto; padding:3px; margin:-3px -3px 16px }
-.board.five { grid-template-columns:repeat(5,minmax(200px,1fr)) }
+.board { display:grid; gap:16px; align-items:start; overflow-x:auto; padding:3px; margin:-3px -3px 16px }
 .col { --c:var(--idea); background:var(--panel); border-radius:12px; padding:14px 12px 10px; display:grid; gap:10px; min-height:180px; align-content:start }
-.col.planned { --c:var(--planned) } .col.building { --c:var(--building) } .col.done { --c:var(--done) } .col.cut { --c:var(--cut) }
 .col.over { box-shadow:0 0 0 2px var(--c) }
 .col h2 { font-size:16px; color:var(--c); display:flex; justify-content:space-between; padding:0 4px }
 .col h2 span { color:var(--dim); font-weight:400 }

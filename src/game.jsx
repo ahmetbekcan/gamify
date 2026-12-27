@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, attempt, gameUrl, imageUrl, link, toast, trashDir, useDoc, useLoad } from './lib.js';
 import { Area, Confirm, Cover, Dialog, DocNotices, Icon, SaveState, Select } from './ui.jsx';
-import { DONE_WHEN, FEATURE_STATUS, GAME_STATUS, PRIORITY, TEMPLATE_NOTE, asList, docOf, hasContent, isVisible, templateOf } from '../shared/gdd.js';
+import { DONE_WHEN, GAME_STATUS, PRIORITY, TEMPLATE_NOTE, asList, columnFor, columnsOf, docOf, findColumn, hasContent, isVisible, templateOf } from '../shared/gdd.js';
 import { getBlock, parseBody, parseChecklist, serializeBody, serializeChecklist, setBlock } from '../shared/markdown.js';
 import { Customize, EditSections } from './customize.jsx';
 import { buildContext, contextParts } from '../shared/context.js';
@@ -26,9 +26,9 @@ export function Game({ slug, section, feature, tick }) {
   const shown = template.filter(s => isVisible(game, s));
   const known = template.find(s => s.id === section);
   // Changes how this game is organized. Always starts from the file, so outside edits are kept.
-  const saveTemplate = change => attempt(async () => {
+  const saveTemplate = (change, extra) => attempt(async () => {
     const fresh = await api('GET', gameUrl(slug)), doc = fresh.docs.template;
-    await api('PUT', gameUrl(slug, 'docs', 'template'), { ...doc, data: { ...doc.data, sections: change(templateOf(fresh), fresh) }, body: doc.body || TEMPLATE_NOTE });
+    await api('PUT', gameUrl(slug, 'docs', 'template'), { ...doc, data: { ...doc.data, sections: change(templateOf(fresh), fresh), ...extra?.(fresh) }, body: doc.body || TEMPLATE_NOTE });
     await reload();
     return true;
   });
@@ -205,8 +205,8 @@ function Decisions({ section, game, setDoc, saveTemplate }) {
   );
 }
 
-const COLUMN = { idea: 'Idea', planned: 'Planned', building: 'Building', done: 'Done', cut: 'Cut' };
-const statusOf = f => FEATURE_STATUS.includes(f.data.status) ? f.data.status : 'idea';
+const COLORS = ['idea', 'planned', 'building', 'extra-1', 'extra-2'];
+const colorOf = (columns, c) => `var(--${c.kind ?? COLORS[columns.filter(x => !x.kind).indexOf(c) % COLORS.length]})`;
 const checks = f => parseChecklist(getBlock(parseBody(f.body).blocks, DONE_WHEN)).items.filter(i => i.text.trim());
 
 function Mechanics({ section, saveTemplate, game, setFeature, reload, open, openContext }) {
@@ -214,7 +214,9 @@ function Mechanics({ section, saveTemplate, game, setFeature, reload, open, open
   const [name, setName] = useState('');
   const [over, setOver] = useState(null);
   const [cut, setCut] = useState(false);
-  const cutCount = game.features.filter(f => statusOf(f) === 'cut').length;
+  const columns = columnsOf(game), statusOf = f => columnFor(columns, f.data.status).id;
+  const aside = columns.filter(c => c.kind === 'cut'), shown = columns.filter(c => c.kind !== 'cut' || cut);
+  const cutCount = game.features.filter(f => aside.some(c => c.id === statusOf(f))).length;
   const active = open && game.features.find(f => f.slug === open);
   const move = async (slug, status) => {
     const f = game.features.find(x => x.slug === slug);
@@ -236,13 +238,14 @@ function Mechanics({ section, saveTemplate, game, setFeature, reload, open, open
   return (
     <main className="content wide-content">
       <Head section={section} game={game} saveTemplate={saveTemplate} />
-      <div className={`board ${cut ? 'five' : ''}`}>{FEATURE_STATUS.filter(s => s !== 'cut' || cut).map(status => {
+      <div className="board" style={{ gridTemplateColumns: `repeat(${shown.length},minmax(200px,1fr))` }}>{shown.map(column => {
+        const status = column.id;
         const list = game.features.filter(f => statusOf(f) === status)
           .sort((a, b) => PRIORITY.indexOf(a.data.priority) - PRIORITY.indexOf(b.data.priority) || String(a.data.title).localeCompare(String(b.data.title)));
-        return <section key={status} className={`col ${status} ${over === status ? 'over' : ''}`} aria-label={COLUMN[status]}
+        return <section key={status} className={`col ${status} ${over === status ? 'over' : ''}`} style={{ '--c': colorOf(columns, column) }} aria-label={column.title}
           onDragOver={e => { e.preventDefault(); setOver(status); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(null); }}
           onDrop={e => { e.preventDefault(); setOver(null); move(e.dataTransfer.getData('text/plain'), status); }}>
-          <h2>{COLUMN[status]}<span>{list.length}</span></h2>
+          <h2>{column.title}<span>{list.length}</span></h2>
           {list.map(f => { const c = checks(f); return (
             <a key={f.slug} className="card" href={link('g', game.slug, 'mechanics', f.slug)} draggable onDragStart={e => { e.dataTransfer.setData('text/plain', f.slug); e.dataTransfer.effectAllowed = 'move'; }}>
               <b>{f.data.title || f.slug}</b>
@@ -251,7 +254,7 @@ function Mechanics({ section, saveTemplate, game, setFeature, reload, open, open
               onKeyDown={e => { if (e.key === 'Escape') { setAdding(null); setName(''); } }} onBlur={() => { if (!name.trim()) setAdding(null); }} /></form>
             : <button className="btn quiet" onClick={() => { setName(''); setAdding(status); }}><Icon name="plus" />Add</button>}
         </section>; })}</div>
-      {cutCount > 0 && <button className="btn quiet" onClick={() => setCut(!cut)}>{cut ? 'Hide' : 'Show'} cut features ({cutCount})</button>}
+      {cutCount > 0 && <button className="btn quiet" onClick={() => setCut(!cut)}>{cut ? 'Hide' : 'Show'} {aside.map(c => `"${c.title}"`).join(', ')} ({cutCount})</button>}
       {active && <Feature key={active.slug} feature={active} game={game} setFeature={setFeature} reload={reload} onClose={back} openContext={openContext} />}
       {open && !active && <Dialog title="Not found" className="small" onClose={back}><p>This feature does not exist any more.</p></Dialog>}
     </main>
@@ -278,7 +281,7 @@ function Feature({ feature, game, setFeature, reload, onClose, openContext }) {
     <DocNotices doc={doc} />
     <div className="facts">
       <label className="field full"><span>Name</span><input value={data.title ?? ''} onChange={e => doc.setField('title', e.target.value)} /></label>
-      <Select label="Status" value={data.status ?? ''} options={FEATURE_STATUS} onChange={v => doc.setField('status', v)} />
+      <Select label="Status" value={findColumn(columnsOf(game), data.status)?.id ?? data.status ?? ''} options={columnsOf(game)} onChange={v => doc.setField('status', v)} />
       <Select label="Priority" value={data.priority ?? ''} options={PRIORITY} onChange={v => doc.setField('priority', v)} />
     </div>
     <section className="question"><h2>How does it work?</h2><Area minRows={4} value={intro} onChange={v => doc.change(() => ({ intro: v }))} aria-label="How does it work?" placeholder="What the player does, what the game does back, and the rules in between." /></section>
