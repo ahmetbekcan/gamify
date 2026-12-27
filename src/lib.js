@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { parseBody, serializeBody } from '../shared/markdown.js';
+import { History } from '../shared/history.js';
 
 export async function api(method, url, body, headers) {
   const raw = body instanceof Blob;
@@ -15,7 +16,9 @@ export async function api(method, url, body, headers) {
 }
 export const gameUrl = (g, ...rest) => ['/games', ...[g, ...rest].map(encodeURIComponent)].join('/').replace(/%2F/g, '/');
 export const imageUrl = (g, name) => `/api/games/${encodeURIComponent(g)}/images/${encodeURIComponent(name)}`;
-export const trashDir = game => game.dir.replace(/[^/]+$/, '.trash');
+export const trashDir = game => game.dir.replace(/games\/[^/]+$/, '.trash');
+// A cover is written as images/name.png.
+export const coverUrl = (g, cover) => cover ? imageUrl(g, String(cover).replace(/^images\//, '')) : undefined;
 export const link = (...parts) => `#/${parts.map(encodeURIComponent).join('/')}`;
 
 const listeners = new Set();
@@ -60,11 +63,13 @@ export function useDoc(url, doc, onSaved) {
   const [status, setStatus] = useState('saved');
   const [conflict, setConflict] = useState(null);
   const r = useRef(null);
-  r.current ??= { draft, version: doc.version, dirty: false, saving: null, timer: 0, conflict: null, mounted: true };
+  r.current ??= { history: new History(), draft, version: doc.version, dirty: false, saving: null, timer: 0, conflict: null, mounted: true };
   r.current.onSaved = onSaved;
 
   const adopt = useCallback(d => {
     const s = r.current;
+    // Going back past a change from outside would undo somebody else's work.
+    s.history.clear();
     s.version = d.version; s.draft = open(d); s.dirty = false; s.conflict = null;
     setDraft(s.draft); setConflict(null); setStatus('saved');
   }, []);
@@ -99,15 +104,21 @@ export function useDoc(url, doc, onSaved) {
   const flushRef = useRef(flush);
   flushRef.current = flush;
 
-  const change = useCallback(fn => {
+  const put = useCallback(draft => {
     const s = r.current;
-    s.draft = { ...s.draft, ...fn(s.draft) };
+    s.draft = draft;
     s.dirty = true;
     setDraft(s.draft);
     setStatus(v => v === 'error' ? v : 'saving');
     clearTimeout(s.timer);
     s.timer = setTimeout(flush, 600);
   }, [flush]);
+  const change = useCallback(fn => {
+    const s = r.current, next = { ...s.draft, ...fn(s.draft) };
+    s.history.add(s.draft, next);
+    put(next);
+  }, [put]);
+  const travel = useCallback(way => { const s = r.current, to = s.history[way](s.draft); if (to) put(to); }, [put]);
 
   useEffect(() => {
     const s = r.current;
@@ -128,5 +139,6 @@ export function useDoc(url, doc, onSaved) {
     s.version = s.conflict.version; s.conflict = null; setConflict(null);
     return flush();
   };
-  return { draft, change, setField: (k, v) => change(d => ({ data: { ...d.data, [k]: v } })), status, conflict, resolve, flush, isSaved: () => !r.current.dirty, error: doc.error };
+  const { past, future } = r.current.history;
+  return { travel, canUndo: past.length > 0, canRedo: future.length > 0, draft, change, setField: (k, v) => change(d => ({ data: { ...d.data, [k]: v } })), status, conflict, resolve, flush, isSaved: () => !r.current.dirty, error: doc.error };
 }

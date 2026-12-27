@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, toast } from './lib.js';
+import { api, toast, useLoad } from './lib.js';
 import { Confirm, Icon } from './ui.jsx';
 
 export function ago(iso) {
@@ -15,10 +15,16 @@ export function Ago({ iso }) {
 }
 
 const files = n => `${n} ${n === 1 ? 'file' : 'files'}`;
-const nice = p => p.replace(/\.md$/, '').split('/').join(' / ');
 
 export function Backup({ sync }) {
   const s = sync.data;
+  const { data: games } = useLoad('/games');
+  // Games have ids for folder names, so their titles are shown instead.
+  const nice = p => {
+    const parts = p.replace(/\.(md|yaml)$/, '').split('/');
+    if (parts[0] === 'games') { const g = games?.find(x => x.slug === parts[1]); parts.splice(0, 2, g ? g.data.title || 'Untitled' : 'Deleted game'); }
+    return parts.join(' / ');
+  };
   const [form, setForm] = useState({ url: '', name: null, email: null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -29,13 +35,16 @@ export function Backup({ sync }) {
   const run = async (url, body) => {
     if (busy) return;
     setBusy(true); setError('');
+    let next = conflict;
     try {
       const r = await api('POST', url, body);
       setChoices({});
-      setConflict(r.result === 'conflict' ? r : null);
+      next = r.result === 'conflict' ? r : null;
       if (r.result === 'done') toast(r.sent || r.received ? `Synced. ${files(r.sent)} uploaded, ${files(r.received)} downloaded.` : 'Everything is already up to date.');
     } catch (e) { setError(e.message); }
+    // Shown together, so nothing moves or stays disabled under the mouse.
     await sync.reload();
+    setConflict(next);
     setBusy(false);
   };
   const disconnect = async () => {
@@ -60,10 +69,10 @@ export function Backup({ sync }) {
       <p>Keep a copy of your ideas in your own private GitHub repo. You can also use it to work on several computers.</p>
       <p><a className="link" href="https://github.com/new" target="_blank" rel="noreferrer">Create a repo on GitHub</a>, choose <b>Private</b>, leave it empty, and paste its link here.</p>
       {alert}
-      <label className="field"><span>Repo link</span><input value={form.url} onChange={e => setForm({ ...form, url: e.target.value })} placeholder="https://github.com/name/my-game-ideas" /></label>
+      <label className="field"><span>Repo link</span><input value={form.url} onChange={e => setForm({ ...form, url: e.target.value })} /></label>
       <div className="facts tight">
         <label className="field"><span>Name on saved versions</span><input value={name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
-        <label className="field"><span>Email on saved versions</span><input value={email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="...@users.noreply.github.com" /></label>
+        <label className="field"><span>Email on saved versions</span><input value={email} onChange={e => setForm({ ...form, email: e.target.value })} /></label>
       </div>
       <p className="hint">To keep your real email private, use the noreply address from your <a className="link" href="https://github.com/settings/emails" target="_blank" rel="noreferrer">GitHub email settings</a>.</p>
       <button className="btn primary fit" disabled={busy || !form.url.trim() || !name.trim() || !email.trim()}>{busy ? 'Connecting...' : 'Connect and sync'}</button>
@@ -77,10 +86,9 @@ export function Backup({ sync }) {
   return page(<div className="stack">
     <section className="sync-card">
       <div><h2>{s.lastSync ? <>Synced <Ago iso={s.lastSync} /></> : 'Not synced yet'}</h2>
-        <p>{s.pending ? 'You have changes that are not on GitHub yet.' : 'No new changes on this computer.'}</p></div>
+        <p role="status">{busy ? 'If a GitHub sign-in window opens, finish it there.' : s.pending ? 'You have changes that are not on GitHub yet.' : 'No new changes on this computer.'}</p></div>
       <button className={`btn big ${conflict ? '' : 'primary'}`} disabled={busy} onClick={() => run('/sync', {})}>{busy ? 'Syncing...' : 'Sync now'}</button>
     </section>
-    {busy && <p className="hint" role="status">If a GitHub sign-in window opens, finish it there.</p>}
     {alert}
     {conflict && <section className="stack">
       <div><h2>Which version do you want to keep?</h2><p className="hint">These were changed both here and on GitHub. Nothing has been combined yet. All other changes will be kept from both sides.</p></div>

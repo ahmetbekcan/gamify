@@ -19,8 +19,10 @@ function setup(t) {
   };
   return { dir, url, computer, remote: (...a) => execFileSync('git', [`--git-dir=${url}`, ...a]).toString() };
 }
-const edit = (c, body, data) => { const d = c.store.getGame('g').docs.game; c.store.saveGameDoc('g', 'game', { ...d, body, data: { ...d.data, ...data } }); };
-const body = c => c.store.getGame('g').docs.game.body;
+// Both computers have one game.
+const id = c => c.store.listGames()[0].slug;
+const edit = (c, body, g = id(c)) => c.store.saveGameDoc(g, 'overview', { ...c.store.getGame(g).docs.overview, body });
+const body = (c, g = id(c)) => c.store.getGame(g).docs.overview.body;
 async function pair(t) {
   const s = setup(t), a = s.computer('a'), b = s.computer('b');
   a.store.createGame({ title: 'G' });
@@ -60,9 +62,9 @@ for (const side of ['mine', 'theirs']) test(`a clash asks first, then keeps "${s
   await a.sync.sync();
   const r = await b.sync.sync();
   assert.equal(r.result, 'conflict');
-  assert.deepEqual(r.files.map(f => [f.path, f.clashes]), [['g/game.md', [{ mine: 'from b', theirs: 'from a' }]]]);
+  assert.deepEqual(r.files.map(f => [f.path, f.clashes]), [[`games/${id(b)}/overview.md`, [{ mine: 'from b', theirs: 'from a' }]]]);
   assert.ok(body(b).includes('from b') && !body(b).includes('<<<<'), 'files are untouched while asking');
-  const choices = { 'g/game.md': side };
+  const choices = { [`games/${id(b)}/overview.md`]: side };
   assert.equal((await b.sync.sync({ key: 'old', choices })).result, 'conflict', 'outdated answers are ignored');
   assert.equal((await b.sync.sync({ key: r.key, choices })).result, 'done');
   assert.ok(body(b).includes(side === 'mine' ? 'from b' : 'from a') && body(b).includes('z from b'));
@@ -72,14 +74,30 @@ for (const side of ['mine', 'theirs']) test(`a clash asks first, then keeps "${s
 
 test('deleted on one computer, edited on the other', async t => {
   const { a, b } = await pair(t);
-  a.store.deleteGame('g');
-  edit(b, 'still needed');
+  const g = id(a);
+  a.store.deleteGame(g);
+  b.store.saveDetails(g, { title: 'G', pitch: 'still needed' });
   await a.sync.sync();
   const r = await b.sync.sync();
   assert.equal(r.files[0].theirsDeleted, true);
-  await b.sync.sync({ key: r.key, choices: { 'g/game.md': 'mine' } });
+  await b.sync.sync({ key: r.key, choices: { [`games/${g}/game.yaml`]: 'mine' } });
   await a.sync.sync();
-  assert.equal(body(a), 'still needed');
+  assert.equal(a.store.getGame(g).docs.game.data.pitch, 'still needed');
+});
+
+test('a game renamed on one computer, edited on the other', async t => {
+  const { a, b } = await pair(t);
+  a.store.saveDetails(id(a), { title: 'Moon Farm' });
+  edit(b, body(b).replace('z', 'z from b'));
+  b.store.saveGameDoc(id(b), 'audio', { data: {}, body: 'loud', version: 'new' });
+  await a.sync.sync();
+  assert.equal((await b.sync.sync()).result, 'done');
+  await a.sync.sync();
+  for (const c of [a, b]) {
+    assert.deepEqual(c.store.listGames().map(g => g.data.title), ['Moon Farm']);
+    assert.ok(body(c).includes('z from b'));
+    assert.equal(c.store.getGame(id(c)).docs.audio.body, 'loud');
+  }
 });
 
 test('public repos are refused on connect and on every later sync', async t => {

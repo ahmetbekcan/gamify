@@ -156,7 +156,7 @@ export function createSync(root, { parseUrl = parseGitHubUrl, isPublic = isPubli
     if (!branches) return;
     const files = await commitId(REMOTE) ? await paths(['ls-tree', '-r', '--name-only', REMOTE]) : null;
     const starter = f => /^(README(\.md)?|LICENSE(\.\w+)?|\.gitignore)$/i.test(f);
-    if (!files || !(files.every(starter) || files.some(f => f === 'inbox.md' || /^[^/]+\/game\.md$/.test(f)))) {
+    if (!files || !(files.every(starter) || files.some(f => f === 'inbox.md' || /^games\/[^/]+\/game\.yaml$/.test(f)))) {
       throw new HttpError(400, 'This repo already contains something other than Gamify ideas. Use an empty repo.');
     }
   }

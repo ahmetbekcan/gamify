@@ -6,7 +6,6 @@ import path from 'node:path';
 import { createStore } from '../server/store.js';
 import { createApp } from '../server/app.js';
 import { parseBody, serializeBody, setBlock, parseChecklist, serializeChecklist } from '../shared/markdown.js';
-import { buildContext, contextParts } from '../shared/context.js';
 
 const temp = t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gamify-'));
@@ -18,7 +17,7 @@ test('Markdown survives a round trip and code fences do not split', () => {
   const md = 'Intro\n\n## One\n\n```\n## not a heading\n```\n\n## Two\n\ntext';
   assert.equal(serializeBody(parseBody(md)), md);
   assert.equal(parseBody(serializeBody({ intro: '', blocks: [{ heading: 'A', body: '```\nopen' }, { heading: 'B', body: 'x' }] })).blocks.length, 2);
-  assert.deepEqual(setBlock([{ heading: 'c', body: '3' }], 'a', '1', ['a', 'b', 'c']).map(b => b.heading), ['a', 'c']);
+  assert.deepEqual(setBlock([{ heading: 'c', body: '3' }], 'a', '1').map(b => b.heading), ['c', 'a']);
   const list = '- [ ] one\n- [x] two\n\nnote';
   assert.equal(serializeChecklist(parseChecklist(list)), list);
 });
@@ -26,32 +25,34 @@ test('Markdown survives a round trip and code fences do not split', () => {
 test('games, features and conflicts', t => {
   const dir = temp(t), s = createStore(dir);
   const { slug } = s.createGame({ title: 'Işık Şehri', pitch: 'yes: "quoted" # text' });
-  assert.equal(slug, 'isik-sehri');
-  assert.equal(s.createGame({ title: 'Işık Şehri' }).slug, 'isik-sehri-2');
+  assert.match(slug, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  assert.ok(fs.existsSync(path.join(dir, 'games', slug, 'game.yaml')));
+  assert.notEqual(s.createGame({ title: 'Işık Şehri' }).slug, slug);
   const doc = s.getGame(slug).docs.game;
   assert.equal(doc.data.pitch, 'yes: "quoted" # text');
-  const saved = s.saveGameDoc(slug, 'game', { ...doc, body: '## Who is it for?\n\nMe' });
-  assert.throws(() => s.saveGameDoc(slug, 'game', { ...doc, body: 'old' }), e => e.status === 409 && e.extra.current.version === saved.version);
+  assert.throws(() => s.saveGameDoc(slug, 'game', doc), e => e.status === 400);
+  const page = s.getGame(slug).docs.overview, saved = s.saveGameDoc(slug, 'overview', { ...page, body: '## Who is it for?\n\nMe' });
+  assert.throws(() => s.saveGameDoc(slug, 'overview', { ...page, body: 'old' }), e => e.status === 409 && e.extra.current.version === saved.version);
 
-  const a = s.createFeature(slug, { title: 'Oxygen' }), b = s.createFeature(slug, { title: 'Rod' });
-  s.saveFeature(slug, b.slug, { ...b, data: { ...b.data, depends_on: ['oxygen'], status: 'done' } });
-  assert.deepEqual([s.listGames().find(g => g.slug === slug)].map(g => [g.done, g.total])[0], [1, 2]);
-  s.deleteFeature(slug, a.slug);
-  assert.deepEqual(s.getGame(slug).features[0].data.depends_on, []);
+  const a = s.createFeature(slug, { title: 'Oxygen' }, 'mechanics'), b = s.createFeature(slug, { title: 'Rod' }, 'mechanics');
+  s.saveFeature(slug, b.slug, { ...b, data: { ...b.data, depends_on: ['oxygen'], status: 'done' } }, 'mechanics');
+  assert.deepEqual([s.listGames().find(g => g.slug === slug)].map(g => g.progress)[0], [{ title: 'Mechanics', done: 1, total: 2 }]);
+  s.deleteFeature(slug, a.slug, 'mechanics');
+  assert.deepEqual(s.getGame(slug).boards.mechanics[0].data.depends_on, []);
   assert.equal(fs.readdirSync(path.join(dir, '.trash')).length, 1);
   assert.throws(() => s.getGame('../x'), e => e.status === 400);
-  assert.equal(s.search('ISIK')[0].game, slug);
+  assert.ok(s.search('ISIK').some(h => h.game === slug));
 });
 
 test('a file with broken fields is reported and never overwritten', t => {
   const dir = temp(t), s = createStore(dir);
   const { slug } = s.createGame({ title: 'G' });
-  const file = path.join(dir, slug, 'features', 'bad.md');
-  fs.mkdirSync(path.dirname(file));
+  const file = path.join(dir, 'games', slug, 'boards', 'mechanics', 'bad.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, '---\ntitle: [oops\n---\n\ntext');
-  const f = s.getGame(slug).features[0];
+  const f = s.getGame(slug).boards.mechanics[0];
   assert.ok(f.error);
-  assert.throws(() => s.saveFeature(slug, 'bad', { data: {}, body: 'x', version: f.version }), e => e.status === 422);
+  assert.throws(() => s.saveFeature(slug, 'bad', { data: {}, body: 'x', version: f.version }, 'mechanics'), e => e.status === 422);
 });
 
 test('inbox keeps multi-line thoughts', t => {
@@ -63,19 +64,6 @@ test('inbox keeps multi-line thoughts', t => {
   assert.equal(s.inbox().length, 1);
 });
 
-test('AI context includes indirect dependencies and tolerates loops', t => {
-  const s = createStore(temp(t));
-  const { slug } = s.createGame({ title: 'G', pitch: 'A pitch' });
-  for (const [n, d] of [['A', 'b'], ['B', 'c'], ['C', 'a'], ['D', '']]) {
-    const f = s.createFeature(slug, { title: n, body: `about ${n}` });
-    s.saveFeature(slug, f.slug, { ...f, data: { ...f.data, depends_on: d ? [d] : [] } });
-  }
-  const g = s.getGame(slug);
-  const text = buildContext(g, 'a', contextParts(g, 'a').filter(p => p.on).map(p => p.id));
-  for (const w of ['A pitch', 'about A', 'about B', 'about C']) assert.ok(text.includes(w), w);
-  assert.ok(!text.includes('about D'));
-});
-
 test('other websites cannot write', async t => {
   const server = createApp(createStore(temp(t))).listen(0, '127.0.0.1');
   t.after(() => server.close());
@@ -84,4 +72,51 @@ test('other websites cannot write', async t => {
   const post = origin => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', origin }, body: '{"text":"x"}' });
   assert.equal((await post('http://evil.example')).status, 403);
   assert.equal((await post(new URL(url).origin)).status, 200);
+});
+
+test('only the details change game.yaml, and the folder keeps its name', t => {
+  const dir = temp(t), s = createStore(dir), { slug } = s.createGame({ title: 'Moon Farm', pitch: 'cows' });
+  s.saveGameDoc(slug, 'overview', { data: { own_boxes: true }, body: 'mine', version: 'new' });
+  assert.ok(fs.readFileSync(path.join(dir, 'games', slug, 'game.yaml'), 'utf8').startsWith('title: Moon Farm\npitch: cows\n'));
+  s.saveDetails(slug, { title: ' Sun Farm ', genre: 'cozy', cover: '', created: 'never', statuses: ['dream', 'real'] });
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'games')), [slug]);
+  const g = s.getGame(slug);
+  assert.deepEqual([g.docs.game.data.title, g.docs.game.data.pitch, g.docs.game.data.genre, g.docs.overview.body], ['Sun Farm', 'cows', 'cozy', 'mine']);
+  assert.notEqual(g.docs.game.data.created, 'never');
+  assert.deepEqual(s.listGames()[0].statuses, ['dream', 'real']);
+  assert.throws(() => s.saveDetails(slug, { title: ' ' }), e => e.status === 400);
+});
+
+test('dashes at the end of a line do not cut off the fields', t => {
+  const dir = temp(t), s = createStore(dir), start = 'a | b\n--- | ---\n1 | 2';
+  const c = s.createControl({ title: 'Foo ---' });
+  assert.deepEqual([c.data.title, c.body], ['Foo ---', '']);
+  const { slug } = s.createGame({ title: 'G ---' }), d = s.getGame(slug).docs;
+  assert.equal(d.game.data.title, 'G ---');
+  const { data } = s.saveGameDoc(slug, 'template', { ...d.template, data: { sections: [{ id: 'a', start }, { id: 'b' }] } });
+  assert.deepEqual([data.sections[0].start, data.sections.length], [start, 2]);
+  const read = text => { fs.writeFileSync(path.join(dir, 'games', slug, 'x.md'), text); const { data, body } = s.getGame(slug).docs.x; return [data, body]; };
+  assert.deepEqual(read('---\n---\n\nhi\n\n---\n\nend'), [{}, 'hi\n\n---\n\nend']);
+  assert.deepEqual(read('---\na: 1\n---\nhi\n---\nend'), [{ a: 1 }, 'hi\n---\nend']);
+});
+
+test('controls and setups are YAML that people can read', t => {
+  const dir = temp(t), s = createStore(dir), read = (...p) => fs.readFileSync(path.join(dir, ...p), 'utf8');
+  const c = s.createControl({ title: 'Hero' });
+  assert.equal(c.data.own_boxes, undefined);
+  assert.equal(read('controls', 'hero.yaml'), 'title: Hero\n');
+  const body = `<!-- choices: A | B -->\n**Side:**\n\n| a |\n| --- |\n| ${'long '.repeat(40)}|\n\n    code: # not a comment`;
+  const saved = s.saveControl('hero', { ...c, data: { ...c.data, own_boxes: true }, body });
+  assert.deepEqual([saved.body, saved.data], [body, { title: 'Hero', own_boxes: true }]);
+  assert.ok(read('controls', 'hero.yaml').startsWith('title: Hero\nboxes: |-\n  <!-- choices: A | B -->\n  **Side:**\n\n  | a |'));
+  assert.throws(() => s.saveControl('hero', c), e => e.status === 409 && e.extra.current.body === body);
+  const empty = s.saveControl('hero', { ...saved, body: '' });
+  assert.deepEqual([empty.body, empty.data.own_boxes], ['', true], 'an emptied control stays empty');
+  const { slug } = s.createGame({ title: 'G', start: 'minimal' });
+  s.saveTemplate({ game: slug, title: 'T' });
+  for (const text of [read('games', slug, 'template.yaml'), read('templates', 't.yaml')]) assert.ok(text.startsWith('# This file says') && text.includes('\nsections:\n  - id: overview\n'));
+  // Notes never repeat, also after many saves.
+  const d = s.getGame(slug).docs.template;
+  s.saveGameDoc(slug, 'template', d);
+  assert.equal(read('games', slug, 'template.yaml').split('This file says').length, 2);
 });

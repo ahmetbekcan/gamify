@@ -1,21 +1,23 @@
 # Gamify
 
-A local app for writing down game ideas and turning them into a game design document (GDD), one small step at a time. Your notes are plain Markdown files, so AI tools can read them too.
+A local app for writing down game ideas and turning them into a game design document (GDD), one small step at a time. Your notes are plain text files, so AI tools can read them too.
 
 - **Quick add** (`Alt+N`): save a thought from any page and sort it later.
-- **Guided sections**: core loop, story, art direction, audio and more, with short questions instead of blank pages.
-- **Mechanics board**: drag features from Idea to Done, with checklists and dependencies.
-- **Art direction**: mood board, color palette and style rules.
-- **Copy for AI**: bundle one feature with the context it needs, ready to paste.
+- **Guided sections**: core loop, story, art direction, audio and more, with headings to start from instead of blank pages.
+- **Boards**: drag mechanics from Idea to Done, and add boards of your own for art, levels or bugs.
+- **Boxes**: add headings, text, containers, fields, dropdowns with your own choices, checklists, tables, pictures and color palettes anywhere, up to three side by side. Pages are saved as plain Markdown, but you never have to write any.
+- **Undo and redo**: Ctrl+Z and Ctrl+Y, or the arrows on every page and card.
+- **Your own controls**: combine boxes in the control editor, then add them to any page like the built-in ones.
+- **Made for AI tools**: copy a game's folder path and give it to any tool that reads files.
 - **Search** (`Ctrl+K`) across all your games.
 
 ## Make it your own
 
-Every game starts with the same guided sections, and you can change them for each game. **Edit sections** adds, reorders and hides sections. **Customize** on a section changes its name and questions, or turns it into one free page. Hiding a section or removing a question never deletes your text.
+Every game starts with the same guided sections, and you can change them for each game. **Add page** and **Add board** create your own sections. The edit button next to the game's name renames, reorders and deletes them. Headings are boxes like any other, so you rename, move and delete them on the page. Click a title or description on a page to change it. Deleted sections go to the `.trash` folder. On the homepage, the buttons under a game edit its details or delete it.
 
-**Customize** on the board changes its columns. When you like a setup, save it as a template in **Edit sections** and pick it the next time you create a game. Templates hold only the setup, never your ideas.
+Click a column's name to rename it, use its menu to move or delete it or leave it out of the progress, and add columns at the end of the board. When you like a setup, click **Save template** and pick it the next time you create a game. Templates hold only the setup, never your ideas.
 
-The setup is saved as `template.md` in the game's folder. Any other Markdown file you put there shows up as a section too.
+The setup is saved as `template.yaml` in the game's folder. Every game has its own folder in `games`, named with an id that never changes. Any other Markdown file you put there shows up as a section too. `game.yaml` holds only the details of the game: name, idea, status, genre, platform and image.
 
 ## Start
 
